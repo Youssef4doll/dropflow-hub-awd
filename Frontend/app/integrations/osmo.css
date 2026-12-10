@@ -72,7 +72,8 @@
 .df-nav__right { display: flex; align-items: center; gap: 0.5em; }
 
 /* Liens segmentés + pastille qui glisse (Flip) */
-.df-seg { position: relative; display: flex; gap: 0.25em; padding: 0.25em; border-radius: 0.5em; }
+.df-seg { position: relative; display: flex; gap: 0.25em; padding: 0.25em; border-radius: 0.5em; scrollbar-width: none; }
+.df-seg::-webkit-scrollbar { display: none; }
 .df-seg.is--dark { background: rgba(244, 244, 244, 0.06); border: 1px solid rgba(244, 244, 244, 0.08); }
 .df-seg.is--light { background: var(--df-n300); }
 .df-seg__item {
@@ -201,7 +202,7 @@ textarea.df-input { height: auto; padding: 1em; line-height: 1.6; resize: vertic
   text-align: left; font-family: var(--font-df-mono), monospace; font-weight: 400; font-size: 0.75em; letter-spacing: 0.03em;
   text-transform: uppercase; color: var(--df-n500); padding: 1em 1.25em; border-bottom: 1px solid var(--df-n300);
 }
-.df-table td { padding: 1.125em 1.25em; border-bottom: 1px solid var(--df-n300); vertical-align: middle; }
+.df-table td { white-space: nowrap; padding: 1.125em 1.25em; border-bottom: 1px solid var(--df-n300); vertical-align: middle; }
 .df-table tr:last-child td { border-bottom: 0; }
 .df-table tbody tr { transition: background-color 0.3s var(--df-ease); }
 .df-table tbody tr.is--click { cursor: pointer; }
@@ -259,4 +260,5 @@ textarea.df-input { height: auto; padding: 1em; line-height: 1.6; resize: vertic
   .df-h-l { font-size: 2.25em; }
   .df-nav { margin: 0.75em 0.75em 0; }
   .df-container { padding: 0 1em; }
+  .df-guides { display: none; }
 }
