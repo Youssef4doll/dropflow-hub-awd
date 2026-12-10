@@ -1,0 +1,46 @@
+package com.dropflow.echangesservice.dto;
+
+import com.dropflow.echangesservice.entity.enums.ExchangeReason;
+import io.swagger.v3.oas.annotations.media.Schema;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
+
+/** Body of POST /api/exchanges. */
+public record CreateExchangeRequest(
+
+        @Schema(example = "ord_10452")
+        @NotBlank @Size(max = 64)
+        String orderId,
+
+        @Schema(example = "prd_665f1c2a9b")
+        @NotBlank @Size(max = 64)
+        String productId,
+
+        @Schema(example = "mrc_007")
+        @NotBlank @Size(max = 64)
+        String merchantId,
+
+        @Schema(description = "Merchant or call-center agent opening the request", example = "agt_call_07")
+        @NotBlank @Size(max = 64)
+        String requestedBy,
+
+        @Schema(example = "WRONG_SIZE")
+        @NotNull
+        ExchangeReason reason,
+
+        @Schema(example = "Customer ordered M, received S")
+        @Size(max = 500)
+        String description,
+
+        @Schema(example = "1")
+        @NotNull @Min(1) @Max(100)
+        Integer quantity,
+
+        @Schema(description = "Variant to ship as replacement; defaults to productId", example = "prd_665f1c2a9c")
+        @Size(max = 64)
+        String replacementProductId
+) {
+}
