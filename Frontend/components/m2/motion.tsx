@@ -186,19 +186,20 @@ export function useFlipPill<T extends HTMLElement = HTMLDivElement>(deps: unknow
 /** Chiffre qui se « décode » (ScrambleText) quand sa valeur change. */
 export function CountUp({ value, className }: { value: number; className?: string }) {
   const el = useRef<HTMLSpanElement>(null);
-  const shown = useRef<number | null>(null);
   useEffect(() => {
     setup();
     const node = el.current;
-    if (!node || shown.current === value) return;
-    shown.current = value;
+    const target = String(value);
+    if (!node || node.textContent === target) return;
     if (reduced()) {
-      node.textContent = String(value);
+      node.textContent = target;
       return;
     }
-    const tween = gsap.to(node, { duration: 1.1, ease: "none", scrambleText: { text: String(value), chars: "0123456789", speed: 0.6 } });
+    const tween = gsap.to(node, { duration: 1.1, ease: "none", scrambleText: { text: target, chars: "0123456789", speed: 0.6 } });
     return () => {
+      // Animation interrompue (double effet de React en dev, nouvelle valeur) : jamais de compteur figé à mi-chemin.
       tween.kill();
+      node.textContent = target;
     };
   }, [value]);
   return (
@@ -294,8 +295,8 @@ export function FlowGlyph() {
   }, []);
   return (
     <svg ref={ref} viewBox="0 0 24 24" aria-hidden>
-      <path d="M2 16 C 6 16, 7 6, 12 6 S 18 18, 22 8" fill="none" stroke="var(--df-aqua)" strokeWidth="2.2" strokeLinecap="round" />
-      <circle r="2.2" cx="2" cy="16" fill="var(--df-text)" />
+      <path d="M2 16 C 6 16, 7 6, 12 6 S 18 18, 22 8" fill="none" stroke="var(--df-accent)" strokeWidth="2.2" strokeLinecap="round" />
+      <circle r="2.2" cx="2" cy="16" fill="#ffffff" />
     </svg>
   );
 }

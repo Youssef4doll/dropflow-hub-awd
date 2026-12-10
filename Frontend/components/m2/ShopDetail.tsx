@@ -487,7 +487,7 @@ function OrderDrawer({ orderId, onClose }: { orderId: string; onClose: () => voi
     <>
       <div className="df-overlay" onClick={onClose} />
       <aside ref={panel} role="dialog" aria-modal="true" className="df-drawer df-scroll">
-        <div className="sticky top-0 z-10 bg-[#07141a] flex items-start justify-between gap-[1em] p-[1.75em_1.75em_1.25em] border-b border-[var(--df-line)]">
+        <div className="sticky top-0 z-10 bg-[var(--df-card)] flex items-start justify-between gap-[1em] p-[1.75em_1.75em_1.25em] border-b border-[var(--df-line)]">
           <div className="flex flex-col gap-[0.75em]">
             <span className="df-eyebrow is--sky">Commande</span>
             <h2 className="df-h-m df-mono" style={{ letterSpacing: "-0.02em" }}>
@@ -588,7 +588,7 @@ function OrderDrawer({ orderId, onClose }: { orderId: string; onClose: () => voi
 
 function Info({ label, value, mono = false, strong = false }: { label: string; value: string; mono?: boolean; strong?: boolean }) {
   return (
-    <div className="bg-[#07141a] px-[1em] py-[0.875em] h-full">
+    <div className="bg-[var(--df-card)] px-[1em] py-[0.875em] h-full">
       <dt className="df-small">{label}</dt>
       <dd className={`mt-[0.25em] break-words ${mono ? "df-mono text-[0.8125em]" : "text-[0.9375em]"} ${strong ? "font-medium text-[1.125em]" : ""}`}>{value}</dd>
     </div>
