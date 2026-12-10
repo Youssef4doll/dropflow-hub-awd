@@ -1,0 +1,236 @@
+package com.esprit.microservice.order.service;
+
+import com.esprit.microservice.order.client.DeductRequest;
+import com.esprit.microservice.order.client.ProductClient;
+import com.esprit.microservice.order.dto.CallRequest;
+import com.esprit.microservice.order.dto.CancelRequest;
+import com.esprit.microservice.order.dto.ConfirmRequest;
+import com.esprit.microservice.order.dto.CustomerRequest;
+import com.esprit.microservice.order.dto.OrderItemRequest;
+import com.esprit.microservice.order.event.ExternalOrderImportedEvent;
+import com.esprit.microservice.order.dto.HistoryResponse;
+import com.esprit.microservice.order.dto.OrderMapper;
+import com.esprit.microservice.order.dto.OrderRequest;
+import com.esprit.microservice.order.dto.OrderResponse;
+import com.esprit.microservice.order.entity.ConfirmationAttempt;
+import com.esprit.microservice.order.entity.Customer;
+import com.esprit.microservice.order.entity.Order;
+import com.esprit.microservice.order.entity.OrderStatusHistory;
+import com.esprit.microservice.order.enums.CallOutcome;
+import com.esprit.microservice.order.enums.OrderStatus;
+import com.esprit.microservice.order.exception.ConflictException;
+import com.esprit.microservice.order.exception.ResourceNotFoundException;
+import com.esprit.microservice.order.exception.ServiceUnavailableException;
+import com.esprit.microservice.order.repository.ConfirmationAttemptRepository;
+import com.esprit.microservice.order.repository.CustomerRepository;
+import com.esprit.microservice.order.producer.OrderEventProducer;
+import com.esprit.microservice.order.repository.OrderRepository;
+import feign.FeignException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.math.RoundingMode;
+import java.util.List;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+
+@Service
+public class OrderService {
+
+    // Nombre d'appels sans reponse avant de pouvoir annuler (regle de la spec)
+    public static final int MAX_NO_ANSWER_ATTEMPTS = 3;
+
+    // Statuts dans lesquels une commande est encore "a appeler"
+    private static final Set<OrderStatus> CALLABLE = Set.of(OrderStatus.PENDING_CALL, OrderStatus.TO_CALL_BACK);
+
+    private final OrderRepository orderRepository;
+    private final CustomerRepository customerRepository;
+    private final ConfirmationAttemptRepository attemptRepository;
+    private final ProductClient productClient;   // client Feign vers M1
+    private final OrderEventProducer eventProducer;   // publication RabbitMQ
+
+    public OrderService(OrderRepository orderRepository,
+                        CustomerRepository customerRepository,
+                        ConfirmationAttemptRepository attemptRepository,
+                        ProductClient productClient,
+                        OrderEventProducer eventProducer) {
+        this.orderRepository = orderRepository;
+        this.customerRepository = customerRepository;
+        this.attemptRepository = attemptRepository;
+        this.productClient = productClient;
+        this.eventProducer = eventProducer;
+    }
+
+    // POST /api/orders : saisie manuelle d'une commande
+    @Transactional
+    public OrderResponse create(OrderRequest request) {
+        Order order = OrderMapper.toEntity(request);
+        if (order.getSource() == null || order.getSource().isBlank()) {
+            order.setSource("MANUAL");
+        }
+        if (order.getExternalId() == null || order.getExternalId().isBlank()) {
+            order.setExternalId("MAN-" + UUID.randomUUID());
+        }
+        // Meme commande Shopify recue deux fois : on refuse le doublon
+        if (orderRepository.existsBySourceAndExternalId(order.getSource(), order.getExternalId())) {
+            throw new ConflictException("La commande " + order.getExternalId()
+                    + " existe deja pour la source " + order.getSource());
+        }
+
+        Customer customer = customerRepository.save(OrderMapper.toEntity(request.customer()));
+        order.setCustomer(customer);
+        order.setStatus(OrderStatus.PENDING_CALL);
+        order.addHistory(new OrderStatusHistory(null, OrderStatus.PENDING_CALL, "SYSTEM"));
+
+        return OrderMapper.toResponse(orderRepository.save(order));
+    }
+
+    // Appele par le consommateur RabbitMQ : cree la commande a partir d'un import de M2.
+    // Les donnees manquantes (adresse...) seront completees par l'agent pendant l'appel.
+    @Transactional
+    public OrderResponse createFromImport(ExternalOrderImportedEvent event) {
+        int quantity = event.quantity() == null || event.quantity() < 1 ? 1 : event.quantity();
+        BigDecimal unitPrice = event.codAmount() == null ? null
+                : event.codAmount().divide(BigDecimal.valueOf(quantity), 2, RoundingMode.HALF_UP);
+
+        OrderRequest request = new OrderRequest(
+                event.externalId(),                      // genere par create() si absent
+                event.source() == null || event.source().isBlank() ? "EXTERNAL" : event.source(),
+                event.merchantId(),
+                new CustomerRequest(event.clientName(), event.clientPhone(), event.clientAddress(), event.clientCity()),
+                List.of(new OrderItemRequest(event.productId(), quantity, null, unitPrice)),
+                event.codAmount());
+        return create(request);
+    }
+
+    // GET /api/orders/{id}  (utilise aussi par M6 pour verifier une commande)
+    @Transactional(readOnly = true)
+    public OrderResponse getById(Long id) {
+        return OrderMapper.toResponse(findOrder(id));
+    }
+
+    // GET /api/orders?status=&merchantId=
+    @Transactional(readOnly = true)
+    public List<OrderResponse> findAll(OrderStatus status, String merchantId) {
+        return orderRepository.search(status, merchantId).stream()
+                .map(OrderMapper::toResponse)
+                .toList();
+    }
+
+    // GET /api/orders/{id}/history
+    @Transactional(readOnly = true)
+    public List<HistoryResponse> getHistory(Long id) {
+        return findOrder(id).getHistory().stream()
+                .map(OrderMapper::toResponse)
+                .toList();
+    }
+
+    // GET /api/orders/queue?agentId= : prochaine commande a appeler.
+    // @Transactional est indispensable : le verrou FOR UPDATE ne vit que pendant la transaction.
+    @Transactional
+    public Optional<OrderResponse> takeNextFromQueue(String agentId) {
+        return orderRepository
+                .findFirstByStatusInAndAssignedAgentIdIsNullOrderByCreatedAtAsc(CALLABLE)
+                .map(order -> {
+                    order.setAssignedAgentId(agentId);
+                    return OrderMapper.toResponse(order);
+                });
+    }
+
+    // POST /api/orders/{id}/calls : tracer une tentative d'appel
+    @Transactional
+    public OrderResponse registerCall(Long id, CallRequest request) {
+        Order order = findOrder(id);
+        requireCallable(order);
+
+        order.addAttempt(new ConfirmationAttempt(request.agentId(), request.outcome()));
+
+        if (request.outcome() != CallOutcome.ANSWERED) {
+            // Client injoignable : a rappeler, et la commande retourne dans la file
+            order.setAssignedAgentId(null);
+            changeStatus(order, OrderStatus.TO_CALL_BACK, request.agentId());
+        }
+        return OrderMapper.toResponse(orderRepository.save(order));
+    }
+
+    // PUT /api/orders/{id}/confirm : confirmer la commande apres l'appel client.
+    // Etape 1 : M1 deduit le stock de chaque article (appel synchrone Feign).
+    // Etape 2 : seulement si M1 a accepte, on passe la commande a CONFIRMED.
+    @Transactional
+    public OrderResponse confirm(Long id, ConfirmRequest request) {
+        Order order = findOrder(id);
+        requireCallable(order);
+
+        order.getItems().forEach(item -> deductStock(item.getProductId(), item.getQuantity()));
+
+        order.getCustomer().setAddress(request.verifiedAddress());   // adresse verifiee pendant l'appel
+        order.setNotes(request.notes());
+        order.setAssignedAgentId(request.agentId());
+        changeStatus(order, OrderStatus.CONFIRMED, request.agentId());
+        Order saved = orderRepository.save(order);
+        eventProducer.publishOrderConfirmed(saved);   // ORDER_CONFIRMED vers M4 et M7
+        return OrderMapper.toResponse(saved);
+    }
+
+    // Appelle M1 et traduit ses erreurs en exceptions metier de M3
+    private void deductStock(String productId, int quantity) {
+        try {
+            productClient.deduct(productId, new DeductRequest(quantity));
+        } catch (FeignException.Conflict e) {                 // 409 de M1
+            throw new ConflictException("Stock insuffisant pour le produit " + productId);
+        } catch (FeignException.NotFound e) {                 // 404 de M1
+            throw new ResourceNotFoundException("Produit introuvable chez M1 : " + productId);
+        } catch (FeignException e) {                          // M1 arrete, timeout, erreur 5xx...
+            throw new ServiceUnavailableException(
+                    "M1 (Produits & Stock) est indisponible : la commande n'est pas confirmee");
+        }
+    }
+
+    // PUT /api/orders/{id}/cancel
+    @Transactional
+    public OrderResponse cancel(Long id, CancelRequest request) {
+        Order order = findOrder(id);
+        requireCallable(order);
+
+        long noAnswer = attemptRepository.countByOrderIdAndOutcome(id, CallOutcome.NO_ANSWER);
+        long answered = attemptRepository.countByOrderIdAndOutcome(id, CallOutcome.ANSWERED);
+        // Annulation possible si le client est injoignable apres 3 appels, ou s'il a ete joint (refus)
+        if (noAnswer < MAX_NO_ANSWER_ATTEMPTS && answered == 0) {
+            throw new ConflictException("Annulation impossible : il faut au moins "
+                    + MAX_NO_ANSWER_ATTEMPTS + " appels sans reponse (actuellement " + noAnswer + ")");
+        }
+
+        order.setNotes(request.reason());
+        order.setAssignedAgentId(null);
+        changeStatus(order, OrderStatus.CANCELLED, request.agentId());
+        Order saved = orderRepository.save(order);
+        eventProducer.publishOrderCancelled(saved);   // ORDER_CANCELLED (journalisation M7)
+        return OrderMapper.toResponse(saved);
+    }
+
+    // ---------- methodes privees ----------
+
+    private Order findOrder(Long id) {
+        return orderRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Commande introuvable : " + id));
+    }
+
+    private void requireCallable(Order order) {
+        if (!CALLABLE.contains(order.getStatus())) {
+            throw new ConflictException("La commande " + order.getId()
+                    + " est deja au statut " + order.getStatus());
+        }
+    }
+
+    // Change le statut ET ecrit une ligne d'historique
+    private void changeStatus(Order order, OrderStatus newStatus, String changedBy) {
+        OrderStatus old = order.getStatus();
+        if (old == newStatus) {
+            return;
+        }
+        order.setStatus(newStatus);
+        order.addHistory(new OrderStatusHistory(old, newStatus, changedBy));
+    }
+}

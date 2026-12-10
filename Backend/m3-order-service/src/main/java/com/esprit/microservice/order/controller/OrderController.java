@@ -1,0 +1,90 @@
+package com.esprit.microservice.order.controller;
+
+import com.esprit.microservice.order.dto.CallRequest;
+import com.esprit.microservice.order.dto.CancelRequest;
+import com.esprit.microservice.order.dto.ConfirmRequest;
+import com.esprit.microservice.order.dto.HistoryResponse;
+import com.esprit.microservice.order.dto.OrderRequest;
+import com.esprit.microservice.order.dto.OrderResponse;
+import com.esprit.microservice.order.enums.OrderStatus;
+import com.esprit.microservice.order.service.OrderService;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.validation.Valid;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RestController;
+
+import java.util.List;
+
+@RestController
+@RequestMapping("/api/orders")
+@Tag(name = "Commandes", description = "Gestion des commandes et du call center (M3)")
+public class OrderController {
+
+    private final OrderService orderService;
+
+    public OrderController(OrderService orderService) {
+        this.orderService = orderService;
+    }
+
+    @Operation(summary = "Saisir une commande manuelle")
+    @PostMapping
+    public ResponseEntity<OrderResponse> create(@Valid @RequestBody OrderRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(orderService.create(request));
+    }
+
+    // Declare AVANT /{id} par lisibilite ; Spring prefere de toute facon le chemin litteral "/queue"
+    @Operation(summary = "Prendre la prochaine commande a appeler (204 si la file est vide)")
+    @GetMapping("/queue")
+    public ResponseEntity<OrderResponse> nextInQueue(@RequestParam String agentId) {
+        return orderService.takeNextFromQueue(agentId)
+                .map(ResponseEntity::ok)
+                .orElseGet(() -> ResponseEntity.noContent().build());
+    }
+
+    @Operation(summary = "Lister les commandes (filtres facultatifs : status, merchantId)")
+    @GetMapping
+    public List<OrderResponse> findAll(@RequestParam(required = false) OrderStatus status,
+                                       @RequestParam(required = false) String merchantId) {
+        return orderService.findAll(status, merchantId);
+    }
+
+    @Operation(summary = "Consulter une commande")
+    @GetMapping("/{id}")
+    public OrderResponse getById(@PathVariable Long id) {
+        return orderService.getById(id);
+    }
+
+    @Operation(summary = "Historique des statuts d'une commande")
+    @GetMapping("/{id}/history")
+    public List<HistoryResponse> getHistory(@PathVariable Long id) {
+        return orderService.getHistory(id);
+    }
+
+    @Operation(summary = "Tracer une tentative d'appel")
+    @PostMapping("/{id}/calls")
+    public ResponseEntity<OrderResponse> registerCall(@PathVariable Long id,
+                                                      @Valid @RequestBody CallRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED).body(orderService.registerCall(id, request));
+    }
+
+    @Operation(summary = "Confirmer une commande et deduire le stock chez M1 (409 stock insuffisant, 503 M1 indisponible)")
+    @PutMapping("/{id}/confirm")
+    public OrderResponse confirm(@PathVariable Long id, @Valid @RequestBody ConfirmRequest request) {
+        return orderService.confirm(id, request);
+    }
+
+    @Operation(summary = "Annuler une commande (apres 3 appels sans reponse ou refus du client)")
+    @PutMapping("/{id}/cancel")
+    public OrderResponse cancel(@PathVariable Long id, @Valid @RequestBody CancelRequest request) {
+        return orderService.cancel(id, request);
+    }
+}
