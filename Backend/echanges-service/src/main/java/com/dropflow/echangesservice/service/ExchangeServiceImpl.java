@@ -17,6 +17,8 @@ import com.dropflow.echangesservice.exception.ExchangeNotFoundException;
 import com.dropflow.echangesservice.exception.InvalidStateTransitionException;
 import com.dropflow.echangesservice.exception.OrderNotEligibleException;
 import com.dropflow.echangesservice.exception.ReplacementUnavailableException;
+import com.dropflow.echangesservice.event.ExchangeApprovedEvent;
+import com.dropflow.echangesservice.event.ExchangeLoggedEvent;
 import com.dropflow.echangesservice.integration.OrderCheck;
 import com.dropflow.echangesservice.integration.OrderVerifier;
 import com.dropflow.echangesservice.integration.StockChecker;
@@ -24,6 +26,7 @@ import com.dropflow.echangesservice.mapper.ExchangeMapper;
 import com.dropflow.echangesservice.repository.ExchangeRequestRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -38,6 +41,8 @@ import static com.dropflow.echangesservice.repository.ExchangeRequestSpecificati
 /**
  * Business rules of the exchange lifecycle. Every status change goes through
  * {@link #transition}, which enforces {@link ExchangeStatus#canTransitionTo}.
+ * <p>
+ * Each change also raises S7 events (event package); they reach RabbitMQ only once the transaction commits.
  */
 @Slf4j
 @Service
@@ -50,6 +55,7 @@ public class ExchangeServiceImpl implements ExchangeService {
     private final Clock clock;
     private final OrderVerifier orderVerifier;
     private final StockChecker stockChecker;
+    private final ApplicationEventPublisher events;
 
     @Override
     public ExchangeResponse create(CreateExchangeRequest request) {
@@ -70,6 +76,7 @@ public class ExchangeServiceImpl implements ExchangeService {
         exchange.setOrderVerification(check == OrderCheck.VERIFIED ? OrderVerification.VERIFIED : OrderVerification.UNVERIFIED);
 
         ExchangeRequest saved = exchangeRepository.save(exchange);
+        events.publishEvent(ExchangeLoggedEvent.of(saved, saved.getRequestedBy(), null, Instant.now(clock)));
         log.info("Exchange {} created for order {} / product {}", saved.getId(), saved.getOrderId(), saved.getProductId());
         return mapper.toResponse(saved);
     }
@@ -96,6 +103,7 @@ public class ExchangeServiceImpl implements ExchangeService {
         transition(exchange, ExchangeStatus.INSPECTED);
         exchange.attachInspection(mapper.toEntity(request));
         exchangeRepository.saveAndFlush(exchange);
+        events.publishEvent(ExchangeLoggedEvent.of(exchange, request.inspectorAgentId(), request.notes(), Instant.now(clock)));
         log.info("Exchange {} inspected by {}: {} (restock={})", id, request.inspectorAgentId(),
                 request.itemCondition(), request.restockEligible());
         return mapper.toStatusResponse(exchange);
@@ -110,8 +118,9 @@ public class ExchangeServiceImpl implements ExchangeService {
         transition(exchange, ExchangeStatus.APPROVED);
         decide(exchange, request.decidedBy(), request.comment());
         exchangeRepository.saveAndFlush(exchange);
-        // S7: publish EXCHANGE_APPROVED (M4 reship, M1 deduct replacement / restock returned item)
-        //     and EXCHANGE_LOGGED (M7 audit).
+        // M4 ships the replacement; M1 deducts it and restocks the returned unit if eligible. M7 logs it.
+        events.publishEvent(ExchangeApprovedEvent.of(exchange, exchange.getDecidedAt()));
+        events.publishEvent(ExchangeLoggedEvent.of(exchange, request.decidedBy(), request.comment(), exchange.getDecidedAt()));
         log.info("Exchange {} approved by {}", id, request.decidedBy());
         return mapper.toStatusResponse(exchange);
     }
@@ -122,6 +131,7 @@ public class ExchangeServiceImpl implements ExchangeService {
         transition(exchange, ExchangeStatus.REJECTED);
         decide(exchange, request.decidedBy(), request.reason());
         exchangeRepository.saveAndFlush(exchange);
+        events.publishEvent(ExchangeLoggedEvent.of(exchange, request.decidedBy(), request.reason(), exchange.getDecidedAt()));
         log.info("Exchange {} rejected by {}: {}", id, request.decidedBy(), request.reason());
         return mapper.toStatusResponse(exchange);
     }
@@ -132,6 +142,7 @@ public class ExchangeServiceImpl implements ExchangeService {
         transition(exchange, ExchangeStatus.CANCELLED);
         decide(exchange, request.cancelledBy(), request.reason());
         exchangeRepository.saveAndFlush(exchange);
+        events.publishEvent(ExchangeLoggedEvent.of(exchange, request.cancelledBy(), request.reason(), exchange.getDecidedAt()));
         log.info("Exchange {} cancelled by {}", id, request.cancelledBy());
         return mapper.toStatusResponse(exchange);
     }
