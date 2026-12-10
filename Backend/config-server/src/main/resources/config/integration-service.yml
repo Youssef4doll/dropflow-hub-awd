@@ -11,7 +11,11 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: update   # Validation 2 : remplacer par Flyway
-  rabbitmq:   # hôte et identifiants : config/application.yml (commun)
+  rabbitmq:   # README : 5672 / console 15672
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:dropflow}
+    password: ${RABBITMQ_PASSWORD:dropflow}
     publisher-confirm-type: correlated
     publisher-returns: true
     listener:
@@ -26,6 +30,11 @@ spring:
           max-interval: 4s
   security:
     oauth2:
+      resourceserver:
+        jwt:
+          # issuer = URL vue par le navigateur ; jwk-set-uri = URL interne Docker (évite le piège « issuer mismatch »)
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/dropflow}
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/dropflow/protocol/openid-connect/certs}
       client:
         # Jeton client_credentials (rôle SERVICE) pour GET /api/products/sku/{sku} sur M1
         registration:
@@ -41,6 +50,25 @@ spring:
     openfeign:
       circuitbreaker:
         enabled: true   # chaque appel Feign vers M1 est protégé par un circuit breaker Resilience4j
+      client:
+        config:
+          default:
+            connect-timeout: 1000
+            read-timeout: 2000
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,circuitbreakers,retries
+  health:
+    circuitbreakers:
+      enabled: true
 
 resilience4j:
   circuitbreaker:
