@@ -27,20 +27,18 @@ export default function LivePulse() {
   }, []);
 
   const meta = {
-    checking: { dot: "bg-zinc-500", text: "Vérification…", cls: "text-zinc-400" },
-    up: { dot: "bg-emerald-400", text: "M2 en ligne", cls: "text-emerald-300" },
-    down: { dot: "bg-rose-500", text: "M2 injoignable", cls: "text-rose-300" },
+    checking: { bg: "rgba(244,244,244,.08)", fg: "#b8b8b8", text: "Vérification" },
+    up: { bg: "#a1ff62", fg: "#151313", text: "M2 en ligne" },
+    down: { bg: "#f84131", fg: "#ffffff", text: "M2 injoignable" },
   }[health];
 
   return (
     <span
-      className={`hidden md:inline-flex items-center gap-2 px-2.5 py-1 rounded-full text-[11px] font-medium bg-white/[0.04] border border-white/[0.07] ${meta.cls}`}
+      className="hidden md:inline-flex items-center gap-[0.5em] h-[2.25em] px-[0.875em] rounded-[0.3125em] text-[0.875em]"
+      style={{ background: meta.bg, color: meta.fg }}
       title="État de la Gateway et du service M2"
     >
-      <span className="relative flex w-2 h-2">
-        {health === "up" && <span className="absolute inset-0 rounded-full bg-emerald-400 animate-ping opacity-60" />}
-        <span className={`relative w-2 h-2 rounded-full ${meta.dot}`} />
-      </span>
+      <span className={`w-[0.5em] h-[0.5em] rounded-full ${health === "up" ? "animate-pulse" : ""}`} style={{ background: "currentColor" }} />
       {meta.text}
     </span>
   );
