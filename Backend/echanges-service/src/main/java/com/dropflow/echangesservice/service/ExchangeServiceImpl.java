@@ -10,14 +10,22 @@ import com.dropflow.echangesservice.dto.RejectRequest;
 import com.dropflow.echangesservice.entity.ExchangeRequest;
 import com.dropflow.echangesservice.entity.enums.ExchangeStatus;
 import com.dropflow.echangesservice.entity.enums.OrderVerification;
+import com.dropflow.echangesservice.client.dto.ProductAvailability;
+import com.dropflow.echangesservice.exception.DependencyUnavailableException;
 import com.dropflow.echangesservice.exception.DuplicateExchangeException;
 import com.dropflow.echangesservice.exception.ExchangeNotFoundException;
 import com.dropflow.echangesservice.exception.InvalidStateTransitionException;
+import com.dropflow.echangesservice.exception.OrderNotEligibleException;
+import com.dropflow.echangesservice.exception.ReplacementUnavailableException;
+import com.dropflow.echangesservice.integration.OrderCheck;
+import com.dropflow.echangesservice.integration.OrderVerifier;
+import com.dropflow.echangesservice.integration.StockChecker;
 import com.dropflow.echangesservice.mapper.ExchangeMapper;
 import com.dropflow.echangesservice.repository.ExchangeRequestRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -40,6 +48,8 @@ public class ExchangeServiceImpl implements ExchangeService {
     private final ExchangeRequestRepository exchangeRepository;
     private final ExchangeMapper mapper;
     private final Clock clock;
+    private final OrderVerifier orderVerifier;
+    private final StockChecker stockChecker;
 
     @Override
     public ExchangeResponse create(CreateExchangeRequest request) {
@@ -50,10 +60,14 @@ public class ExchangeServiceImpl implements ExchangeService {
             throw new DuplicateExchangeException(exchange.getOrderId(), exchange.getProductId());
         }
 
+        // M3 check. If commandes-service is down the fallback answers UNAVAILABLE: the request is still
+        // accepted, but stays UNVERIFIED and is checked again on approval.
+        OrderCheck check = orderVerifier.check(exchange.getOrderId(), exchange.getProductId(), exchange.getQuantity());
+        if (check.isRejection()) {
+            throw new OrderNotEligibleException(exchange.getOrderId(), exchange.getProductId(), check, HttpStatus.BAD_REQUEST);
+        }
         exchange.setStatus(ExchangeStatus.PENDING_VERIFICATION);
-        // S6: Feign call to commandes-service (order DELIVERED?) and produits-service;
-        // Resilience4j fallback keeps UNVERIFIED instead of blocking the user.
-        exchange.setOrderVerification(OrderVerification.UNVERIFIED);
+        exchange.setOrderVerification(check == OrderCheck.VERIFIED ? OrderVerification.VERIFIED : OrderVerification.UNVERIFIED);
 
         ExchangeRequest saved = exchangeRepository.save(exchange);
         log.info("Exchange {} created for order {} / product {}", saved.getId(), saved.getOrderId(), saved.getProductId());
@@ -90,9 +104,10 @@ public class ExchangeServiceImpl implements ExchangeService {
     @Override
     public ExchangeStatusResponse approve(Long id, ApproveRequest request) {
         ExchangeRequest exchange = load(id);
+        requireTransition(exchange, ExchangeStatus.APPROVED);
+        verifyOrderBeforeApproval(exchange);
+        requireReplacementInStock(exchange);
         transition(exchange, ExchangeStatus.APPROVED);
-        // S6: if orderVerification is UNVERIFIED, re-check commandes-service;
-        // still unreachable -> DependencyUnavailableException (503).
         decide(exchange, request.decidedBy(), request.comment());
         exchangeRepository.saveAndFlush(exchange);
         // S7: publish EXCHANGE_APPROVED (M4 reship, M1 deduct replacement / restock returned item)
@@ -126,11 +141,41 @@ public class ExchangeServiceImpl implements ExchangeService {
                 .orElseThrow(() -> new ExchangeNotFoundException(id));
     }
 
-    private static void transition(ExchangeRequest exchange, ExchangeStatus target) {
+    /** A request created while M3 was down must be verified before anything is shipped. */
+    private void verifyOrderBeforeApproval(ExchangeRequest exchange) {
+        if (exchange.getOrderVerification() == OrderVerification.VERIFIED) {
+            return;
+        }
+        OrderCheck check = orderVerifier.check(exchange.getOrderId(), exchange.getProductId(), exchange.getQuantity());
+        if (check == OrderCheck.UNAVAILABLE) {
+            throw new DependencyUnavailableException(OrderVerifier.BREAKER,
+                    "Order " + exchange.getOrderId() + " could not be verified: commandes-service is unavailable, retry later");
+        }
+        if (check.isRejection()) {
+            throw new OrderNotEligibleException(exchange.getOrderId(), exchange.getProductId(), check, HttpStatus.CONFLICT);
+        }
+        exchange.setOrderVerification(OrderVerification.VERIFIED);
+    }
+
+    private void requireReplacementInStock(ExchangeRequest exchange) {
+        String productId = exchange.getReplacementProductId();
+        ProductAvailability availability = stockChecker.availability(productId, exchange.getQuantity())
+                .orElseThrow(() -> new DependencyUnavailableException(StockChecker.BREAKER,
+                        "Stock of " + productId + " could not be checked: produits-service is unavailable, retry later"));
+        if (!availability.available()) {
+            throw new ReplacementUnavailableException(productId, exchange.getQuantity(), availability.stock());
+        }
+    }
+
+    private static void requireTransition(ExchangeRequest exchange, ExchangeStatus target) {
         ExchangeStatus current = exchange.getStatus();
         if (!current.canTransitionTo(target)) {
             throw new InvalidStateTransitionException(exchange.getId(), current, target);
         }
+    }
+
+    private static void transition(ExchangeRequest exchange, ExchangeStatus target) {
+        requireTransition(exchange, target);
         exchange.setStatus(target);
     }
 

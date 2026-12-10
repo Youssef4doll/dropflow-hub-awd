@@ -41,6 +41,15 @@
 			<artifactId>mysql-connector-j</artifactId>
 			<scope>runtime</scope>
 		</dependency>
+		<!-- S6: calls to commandes-service (M3) and produits-service (M1), with a Resilience4j circuit breaker -->
+		<dependency>
+			<groupId>org.springframework.cloud</groupId>
+			<artifactId>spring-cloud-starter-openfeign</artifactId>
+		</dependency>
+		<dependency>
+			<groupId>org.springframework.cloud</groupId>
+			<artifactId>spring-cloud-starter-circuitbreaker-resilience4j</artifactId>
+		</dependency>
 		<!-- XAMPP ships MariaDB 10.4, older than what Hibernate 7's built-in MariaDBDialect supports -->
 		<dependency>
 			<groupId>org.hibernate.orm</groupId>

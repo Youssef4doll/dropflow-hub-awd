@@ -1,5 +1,9 @@
 package com.dropflow.echangesservice.controller;
 
+import com.dropflow.echangesservice.client.dto.ProductAvailability;
+import com.dropflow.echangesservice.integration.OrderCheck;
+import com.dropflow.echangesservice.integration.OrderVerifier;
+import com.dropflow.echangesservice.integration.StockChecker;
 import com.dropflow.echangesservice.repository.ExchangeRequestRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -7,10 +11,16 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+
+import java.util.Optional;
 import org.springframework.test.web.servlet.MvcResult;
 
 import static org.hamcrest.Matchers.hasSize;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -21,7 +31,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
-/** Full HTTP flow on H2: status codes, JSON shapes and RFC 7807 errors. */
+/** Full HTTP flow on H2: status codes, JSON shapes and RFC 7807 errors. M3/M1 are mocked (always OK). */
 @SpringBootTest
 @AutoConfigureMockMvc
 class ExchangeControllerTest {
@@ -34,9 +44,18 @@ class ExchangeControllerTest {
     @Autowired
     private ExchangeRequestRepository repository;
 
+    @MockitoBean
+    private OrderVerifier orderVerifier;
+
+    @MockitoBean
+    private StockChecker stockChecker;
+
     @BeforeEach
     void clean() {
         repository.deleteAll();
+        when(orderVerifier.check(anyString(), anyString(), anyInt())).thenReturn(OrderCheck.VERIFIED);
+        when(stockChecker.availability(anyString(), anyInt()))
+                .thenAnswer(inv -> Optional.of(new ProductAvailability(inv.getArgument(0), true, 50)));
     }
 
     private long createExchange(String orderId) throws Exception {
@@ -46,7 +65,7 @@ class ExchangeControllerTest {
                 .andExpect(status().isCreated())
                 .andExpect(header().string("Location", containsString("/api/exchanges/")))
                 .andExpect(jsonPath("$.status").value("PENDING_VERIFICATION"))
-                .andExpect(jsonPath("$.orderVerification").value("UNVERIFIED"))
+                .andExpect(jsonPath("$.orderVerification").value("VERIFIED"))
                 .andExpect(jsonPath("$.replacementProductId").value("prd_1"))
                 .andReturn();
         String location = result.getResponse().getHeader("Location");
