@@ -63,6 +63,24 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
                 "The exchange request was modified by someone else; reload it and retry", req.getRequestURI());
     }
 
+    @ExceptionHandler(OrderNotEligibleException.class)
+    public ProblemDetail handleOrderNotEligible(OrderNotEligibleException ex, HttpServletRequest req) {
+        ProblemDetail pd = problem(ex.getStatus(), "order-not-eligible", "Order not eligible for exchange", ex.getMessage(), req.getRequestURI());
+        pd.setProperty("orderId", ex.getOrderId());
+        pd.setProperty("productId", ex.getProductId());
+        pd.setProperty("reason", ex.getCheck());
+        return pd;
+    }
+
+    @ExceptionHandler(ReplacementUnavailableException.class)
+    public ProblemDetail handleReplacementUnavailable(ReplacementUnavailableException ex, HttpServletRequest req) {
+        ProblemDetail pd = problem(HttpStatus.CONFLICT, "replacement-unavailable", "Replacement out of stock", ex.getMessage(), req.getRequestURI());
+        pd.setProperty("productId", ex.getProductId());
+        pd.setProperty("requested", ex.getRequested());
+        pd.setProperty("stock", ex.getStock());
+        return pd;
+    }
+
     @ExceptionHandler(DependencyUnavailableException.class)
     public ProblemDetail handleDependencyUnavailable(DependencyUnavailableException ex, HttpServletRequest req) {
         ProblemDetail pd = problem(HttpStatus.SERVICE_UNAVAILABLE, "dependency-unavailable", "Dependency unavailable", ex.getMessage(), req.getRequestURI());

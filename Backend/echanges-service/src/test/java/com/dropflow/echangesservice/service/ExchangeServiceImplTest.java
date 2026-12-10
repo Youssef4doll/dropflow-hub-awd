@@ -1,5 +1,6 @@
 package com.dropflow.echangesservice.service;
 
+import com.dropflow.echangesservice.client.dto.ProductAvailability;
 import com.dropflow.echangesservice.dto.ApproveRequest;
 import com.dropflow.echangesservice.dto.CancelRequest;
 import com.dropflow.echangesservice.dto.CreateExchangeRequest;
@@ -12,9 +13,15 @@ import com.dropflow.echangesservice.entity.enums.ExchangeReason;
 import com.dropflow.echangesservice.entity.enums.ExchangeStatus;
 import com.dropflow.echangesservice.entity.enums.ItemCondition;
 import com.dropflow.echangesservice.entity.enums.OrderVerification;
+import com.dropflow.echangesservice.exception.DependencyUnavailableException;
 import com.dropflow.echangesservice.exception.DuplicateExchangeException;
 import com.dropflow.echangesservice.exception.ExchangeNotFoundException;
 import com.dropflow.echangesservice.exception.InvalidStateTransitionException;
+import com.dropflow.echangesservice.exception.OrderNotEligibleException;
+import com.dropflow.echangesservice.exception.ReplacementUnavailableException;
+import com.dropflow.echangesservice.integration.OrderCheck;
+import com.dropflow.echangesservice.integration.OrderVerifier;
+import com.dropflow.echangesservice.integration.StockChecker;
 import com.dropflow.echangesservice.mapper.ExchangeMapper;
 import com.dropflow.echangesservice.repository.ExchangeRequestRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -25,6 +32,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpStatus;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -34,6 +42,8 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.never;
@@ -48,11 +58,27 @@ class ExchangeServiceImplTest {
     @Mock
     private ExchangeRequestRepository repository;
 
+    @Mock
+    private OrderVerifier orderVerifier;
+
+    @Mock
+    private StockChecker stockChecker;
+
     private ExchangeServiceImpl service;
 
     @BeforeEach
     void setUp() {
-        service = new ExchangeServiceImpl(repository, new ExchangeMapper(), Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new ExchangeServiceImpl(repository, new ExchangeMapper(), Clock.fixed(NOW, ZoneOffset.UTC),
+                orderVerifier, stockChecker);
+    }
+
+    private void orderCheckReturns(OrderCheck check) {
+        when(orderVerifier.check(eq("ord_1"), eq("prd_1"), eq(1))).thenReturn(check);
+    }
+
+    private void stockOf(String productId, int stock) {
+        when(stockChecker.availability(eq(productId), anyInt()))
+                .thenReturn(Optional.of(new ProductAvailability(productId, stock >= 1, stock)));
     }
 
     private ExchangeRequest existing(ExchangeStatus status) {
@@ -81,8 +107,7 @@ class ExchangeServiceImplTest {
         private final CreateExchangeRequest body = new CreateExchangeRequest(
                 " ord_1 ", "prd_1", "mrc_1", "agt_call_07", ExchangeReason.WRONG_SIZE, null, 1, null);
 
-        @Test
-        void startsPendingVerificationAndUnverified() {
+        private void noDuplicateAndSaveAssignsId() {
             when(repository.existsByOrderIdAndProductIdAndStatusIn(eq("ord_1"), eq("prd_1"), anyCollection()))
                     .thenReturn(false);
             when(repository.save(any(ExchangeRequest.class))).thenAnswer(inv -> {
@@ -90,13 +115,45 @@ class ExchangeServiceImplTest {
                 e.setId(1L);
                 return e;
             });
+        }
+
+        @Test
+        void verifiedByM3StartsPendingAndVerified() {
+            noDuplicateAndSaveAssignsId();
+            orderCheckReturns(OrderCheck.VERIFIED);
+
+            ExchangeResponse response = service.create(body);
+
+            assertThat(response.status()).isEqualTo(ExchangeStatus.PENDING_VERIFICATION);
+            assertThat(response.orderVerification()).isEqualTo(OrderVerification.VERIFIED);
+            assertThat(response.orderId()).isEqualTo("ord_1");
+            assertThat(response.replacementProductId()).isEqualTo("prd_1");
+        }
+
+        @Test
+        void m3DownStillAcceptsButUnverified() {
+            noDuplicateAndSaveAssignsId();
+            orderCheckReturns(OrderCheck.UNAVAILABLE);
 
             ExchangeResponse response = service.create(body);
 
             assertThat(response.status()).isEqualTo(ExchangeStatus.PENDING_VERIFICATION);
             assertThat(response.orderVerification()).isEqualTo(OrderVerification.UNVERIFIED);
-            assertThat(response.orderId()).isEqualTo("ord_1");
-            assertThat(response.replacementProductId()).isEqualTo("prd_1");
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = OrderCheck.class, names = {"VERIFIED", "UNAVAILABLE"}, mode = EnumSource.Mode.EXCLUDE)
+        void refusedWhenM3SaysNo(OrderCheck check) {
+            when(repository.existsByOrderIdAndProductIdAndStatusIn(eq("ord_1"), eq("prd_1"), anyCollection()))
+                    .thenReturn(false);
+            orderCheckReturns(check);
+
+            assertThatThrownBy(() -> service.create(body))
+                    .isInstanceOfSatisfying(OrderNotEligibleException.class, ex -> {
+                        assertThat(ex.getCheck()).isEqualTo(check);
+                        assertThat(ex.getStatus()).isEqualTo(HttpStatus.BAD_REQUEST);
+                    });
+            verify(repository, never()).save(any());
         }
 
         @Test
@@ -106,6 +163,7 @@ class ExchangeServiceImplTest {
 
             assertThatThrownBy(() -> service.create(body)).isInstanceOf(DuplicateExchangeException.class);
             verify(repository, never()).save(any());
+            verify(orderVerifier, never()).check(anyString(), anyString(), anyInt());
         }
     }
 
@@ -147,6 +205,8 @@ class ExchangeServiceImplTest {
         @Test
         void inspectedBecomesApprovedWithDecision() {
             ExchangeRequest e = existing(ExchangeStatus.INSPECTED);
+            e.setOrderVerification(OrderVerification.VERIFIED);
+            stockOf("prd_1", 50);
 
             ExchangeStatusResponse response = service.approve(19L, new ApproveRequest("adm_01", "ok"));
 
@@ -154,6 +214,66 @@ class ExchangeServiceImplTest {
             assertThat(e.getDecidedBy()).isEqualTo("adm_01");
             assertThat(e.getDecisionReason()).isEqualTo("ok");
             assertThat(e.getDecidedAt()).isEqualTo(NOW);
+            verify(orderVerifier, never()).check(anyString(), anyString(), anyInt());
+        }
+
+        @Test
+        void unverifiedIsCheckedAgainAndBecomesVerified() {
+            ExchangeRequest e = existing(ExchangeStatus.INSPECTED);
+            orderCheckReturns(OrderCheck.VERIFIED);
+            stockOf("prd_1", 50);
+
+            service.approve(19L, new ApproveRequest("adm_01", null));
+
+            assertThat(e.getStatus()).isEqualTo(ExchangeStatus.APPROVED);
+            assertThat(e.getOrderVerification()).isEqualTo(OrderVerification.VERIFIED);
+        }
+
+        @Test
+        void unverifiedAndM3StillDownIs503AndNothingChanges() {
+            ExchangeRequest e = existing(ExchangeStatus.INSPECTED);
+            orderCheckReturns(OrderCheck.UNAVAILABLE);
+
+            assertThatThrownBy(() -> service.approve(19L, new ApproveRequest("adm_01", null)))
+                    .isInstanceOfSatisfying(DependencyUnavailableException.class,
+                            ex -> assertThat(ex.getDependency()).isEqualTo("commandes-service"));
+            assertThat(e.getStatus()).isEqualTo(ExchangeStatus.INSPECTED);
+            verify(repository, never()).saveAndFlush(any());
+            verify(stockChecker, never()).availability(anyString(), anyInt());
+        }
+
+        @Test
+        void unverifiedAndM3SaysNoIs409() {
+            existing(ExchangeStatus.INSPECTED);
+            orderCheckReturns(OrderCheck.NOT_DELIVERED);
+
+            assertThatThrownBy(() -> service.approve(19L, new ApproveRequest("adm_01", null)))
+                    .isInstanceOfSatisfying(OrderNotEligibleException.class,
+                            ex -> assertThat(ex.getStatus()).isEqualTo(HttpStatus.CONFLICT));
+        }
+
+        @Test
+        void replacementOutOfStockIs409() {
+            ExchangeRequest e = existing(ExchangeStatus.INSPECTED);
+            e.setOrderVerification(OrderVerification.VERIFIED);
+            stockOf("prd_1", 0);
+
+            assertThatThrownBy(() -> service.approve(19L, new ApproveRequest("adm_01", null)))
+                    .isInstanceOfSatisfying(ReplacementUnavailableException.class,
+                            ex -> assertThat(ex.getStock()).isZero());
+            assertThat(e.getStatus()).isEqualTo(ExchangeStatus.INSPECTED);
+            verify(repository, never()).saveAndFlush(any());
+        }
+
+        @Test
+        void m1DownIs503() {
+            ExchangeRequest e = existing(ExchangeStatus.INSPECTED);
+            e.setOrderVerification(OrderVerification.VERIFIED);
+            when(stockChecker.availability(anyString(), anyInt())).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> service.approve(19L, new ApproveRequest("adm_01", null)))
+                    .isInstanceOfSatisfying(DependencyUnavailableException.class,
+                            ex -> assertThat(ex.getDependency()).isEqualTo("produits-service"));
         }
 
         @ParameterizedTest
@@ -166,6 +286,7 @@ class ExchangeServiceImplTest {
                     .hasMessageContaining(status.name());
             assertThat(e.getStatus()).isEqualTo(status);
             verify(repository, never()).saveAndFlush(any());
+            verify(orderVerifier, never()).check(anyString(), anyString(), anyInt());
         }
     }
 
