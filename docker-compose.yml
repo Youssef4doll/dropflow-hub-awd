@@ -33,6 +33,21 @@ services:
       retries: 20
       start_period: 20s
 
+  # ------------------------------------------------------------------ bases de données (1 par service)
+  m2-db:
+    image: postgres:16-alpine
+    profiles: [infra, all]
+    environment:
+      POSTGRES_DB: m2_integration_db
+      POSTGRES_USER: dropflow
+      POSTGRES_PASSWORD: ${M2_DB_PASSWORD:-dropflow}
+    ports: ["5437:5432"]
+    volumes: [m2-db-data:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dropflow"]
+      interval: 5s
+      retries: 20
+
   # ------------------------------------------------------------------ Spring Cloud
   config-server:
     build: ./Backend/config-server
@@ -60,5 +75,24 @@ services:
     depends_on:
       eureka-server: { condition: service_started }
 
+  # ------------------------------------------------------------------ microservices
+  m2-integration-service:
+    build: ./Backend/m2-integration-service
+    profiles: [all]
+    ports: ["8082:8082"]
+    environment:
+      <<: *spring-env
+      DB_URL: jdbc:postgresql://m2-db:5432/m2_integration_db
+      DB_USER: dropflow
+      DB_PASSWORD: ${M2_DB_PASSWORD:-dropflow}
+      CLIENT_SECRET: ${M2_SERVICE_SECRET:-m2-integration-service-secret}
+      KEYCLOAK_TOKEN_URI: http://keycloak:8080/realms/dropflow/protocol/openid-connect/token
+    depends_on:
+      m2-db: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      config-server: { condition: service_started }
+      eureka-server: { condition: service_started }
+
 volumes:
   rabbitmq-data:
+  m2-db-data:
