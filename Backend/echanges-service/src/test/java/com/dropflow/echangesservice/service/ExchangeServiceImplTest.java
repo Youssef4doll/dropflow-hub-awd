@@ -9,6 +9,8 @@ import com.dropflow.echangesservice.dto.ExchangeStatusResponse;
 import com.dropflow.echangesservice.dto.InspectionRequest;
 import com.dropflow.echangesservice.dto.RejectRequest;
 import com.dropflow.echangesservice.entity.ExchangeRequest;
+import com.dropflow.echangesservice.event.ExchangeApprovedEvent;
+import com.dropflow.echangesservice.event.ExchangeLoggedEvent;
 import com.dropflow.echangesservice.entity.enums.ExchangeReason;
 import com.dropflow.echangesservice.entity.enums.ExchangeStatus;
 import com.dropflow.echangesservice.entity.enums.ItemCondition;
@@ -30,13 +32,16 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
+import java.util.List;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -46,8 +51,10 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -64,12 +71,15 @@ class ExchangeServiceImplTest {
     @Mock
     private StockChecker stockChecker;
 
+    @Mock
+    private ApplicationEventPublisher events;
+
     private ExchangeServiceImpl service;
 
     @BeforeEach
     void setUp() {
         service = new ExchangeServiceImpl(repository, new ExchangeMapper(), Clock.fixed(NOW, ZoneOffset.UTC),
-                orderVerifier, stockChecker);
+                orderVerifier, stockChecker, events);
     }
 
     private void orderCheckReturns(OrderCheck check) {
@@ -93,12 +103,22 @@ class ExchangeServiceImplTest {
         e.setReplacementProductId("prd_1");
         e.setStatus(status);
         e.setOrderVerification(OrderVerification.UNVERIFIED);
+        if (status == ExchangeStatus.INSPECTED) {
+            e.attachInspection(new ExchangeMapper().toEntity(intactInspection()));
+        }
         when(repository.findWithInspectionById(19L)).thenReturn(Optional.of(e));
         return e;
     }
 
     private static InspectionRequest intactInspection() {
         return new InspectionRequest("agt_log_03", ItemCondition.INTACT_SEALED, true, null);
+    }
+
+    /** Every event the service raised, in order. */
+    private List<Object> publishedEvents() {
+        ArgumentCaptor<Object> captor = ArgumentCaptor.forClass(Object.class);
+        verify(events, atLeastOnce()).publishEvent(captor.capture());
+        return captor.getAllValues();
     }
 
     @Nested
@@ -330,6 +350,140 @@ class ExchangeServiceImplTest {
             existing(ExchangeStatus.INSPECTED);
             assertThatThrownBy(() -> service.cancel(19L, new CancelRequest("mrc_1", null)))
                     .isInstanceOf(InvalidStateTransitionException.class);
+        }
+    }
+
+    @Nested
+    class Events {
+
+        @Test
+        void createLogsPendingRequest() {
+            when(repository.existsByOrderIdAndProductIdAndStatusIn(eq("ord_1"), eq("prd_1"), anyCollection()))
+                    .thenReturn(false);
+            when(repository.save(any(ExchangeRequest.class))).thenAnswer(inv -> {
+                ExchangeRequest e = inv.getArgument(0);
+                e.setId(1L);
+                return e;
+            });
+            orderCheckReturns(OrderCheck.VERIFIED);
+
+            service.create(new CreateExchangeRequest("ord_1", "prd_1", "mrc_1", " agt_call_07 ",
+                    ExchangeReason.WRONG_SIZE, null, 1, null));
+
+            assertThat(publishedEvents()).singleElement().isInstanceOfSatisfying(ExchangeLoggedEvent.class, ev -> {
+                assertThat(ev.eventType()).isEqualTo("EXCHANGE_LOGGED");
+                assertThat(ev.exchangeId()).isEqualTo(1L);
+                assertThat(ev.status()).isEqualTo(ExchangeStatus.PENDING_VERIFICATION);
+                assertThat(ev.actor()).isEqualTo("agt_call_07");
+                assertThat(ev.occurredAt()).isEqualTo(NOW);
+                assertThat(ev.eventId()).hasSize(36);
+            });
+        }
+
+        @Test
+        void inspectLogsInspectorAndNotes() {
+            existing(ExchangeStatus.PENDING_VERIFICATION);
+
+            service.inspect(19L, new InspectionRequest("agt_log_03", ItemCondition.DEFECTIVE, false, "Screen cracked"));
+
+            assertThat(publishedEvents()).singleElement().isInstanceOfSatisfying(ExchangeLoggedEvent.class, ev -> {
+                assertThat(ev.status()).isEqualTo(ExchangeStatus.INSPECTED);
+                assertThat(ev.actor()).isEqualTo("agt_log_03");
+                assertThat(ev.reason()).isEqualTo("Screen cracked");
+            });
+        }
+
+        @Test
+        void approvePublishesApprovedThenLogged() {
+            ExchangeRequest e = existing(ExchangeStatus.INSPECTED);
+            e.setOrderVerification(OrderVerification.VERIFIED);
+            e.setReplacementProductId("prd_2");
+            stockOf("prd_2", 50);
+
+            service.approve(19L, new ApproveRequest("adm_01", "ok"));
+
+            List<Object> published = publishedEvents();
+            assertThat(published).hasSize(2);
+            assertThat(published.get(0)).isInstanceOfSatisfying(ExchangeApprovedEvent.class, ev -> {
+                assertThat(ev.eventType()).isEqualTo("EXCHANGE_APPROVED");
+                assertThat(ev.exchangeId()).isEqualTo(19L);
+                assertThat(ev.orderId()).isEqualTo("ord_1");
+                assertThat(ev.merchantId()).isEqualTo("mrc_1");
+                assertThat(ev.productId()).isEqualTo("prd_1");
+                assertThat(ev.replacementProductId()).isEqualTo("prd_2");
+                assertThat(ev.quantity()).isEqualTo(1);
+                assertThat(ev.restock()).isTrue();
+                assertThat(ev.itemCondition()).isEqualTo(ItemCondition.INTACT_SEALED);
+                assertThat(ev.occurredAt()).isEqualTo(NOW);
+            });
+            assertThat(published.get(1)).isInstanceOfSatisfying(ExchangeLoggedEvent.class, ev -> {
+                assertThat(ev.status()).isEqualTo(ExchangeStatus.APPROVED);
+                assertThat(ev.actor()).isEqualTo("adm_01");
+                assertThat(ev.reason()).isEqualTo("ok");
+            });
+        }
+
+        @ParameterizedTest
+        @EnumSource(value = ItemCondition.class, names = {"DEFECTIVE", "DAMAGED_IN_TRANSIT", "DAMAGED_BY_CUSTOMER", "MISSING_PARTS"})
+        void damagedItemIsNeverRestockedEvenIfFlagged(ItemCondition condition) {
+            ExchangeRequest e = existing(ExchangeStatus.INSPECTED);
+            e.setOrderVerification(OrderVerification.VERIFIED);
+            e.getInspection().setItemCondition(condition);
+            stockOf("prd_1", 50);
+
+            service.approve(19L, new ApproveRequest("adm_01", null));
+
+            assertThat(publishedEvents().get(0)).isInstanceOfSatisfying(ExchangeApprovedEvent.class,
+                    ev -> assertThat(ev.restock()).isFalse());
+        }
+
+        @Test
+        void intactButNotEligibleIsNotRestocked() {
+            ExchangeRequest e = existing(ExchangeStatus.INSPECTED);
+            e.setOrderVerification(OrderVerification.VERIFIED);
+            e.getInspection().setRestockEligible(false);
+            stockOf("prd_1", 50);
+
+            service.approve(19L, new ApproveRequest("adm_01", null));
+
+            assertThat(publishedEvents().get(0)).isInstanceOfSatisfying(ExchangeApprovedEvent.class,
+                    ev -> assertThat(ev.restock()).isFalse());
+        }
+
+        @Test
+        void refusedApprovalPublishesNothing() {
+            ExchangeRequest e = existing(ExchangeStatus.INSPECTED);
+            e.setOrderVerification(OrderVerification.VERIFIED);
+            stockOf("prd_1", 0);
+
+            assertThatThrownBy(() -> service.approve(19L, new ApproveRequest("adm_01", null)))
+                    .isInstanceOf(ReplacementUnavailableException.class);
+            verifyNoInteractions(events);
+        }
+
+        @Test
+        void rejectLogsDeciderAndReason() {
+            existing(ExchangeStatus.INSPECTED);
+
+            service.reject(19L, new RejectRequest("adm_01", "Item damaged by the customer"));
+
+            assertThat(publishedEvents()).singleElement().isInstanceOfSatisfying(ExchangeLoggedEvent.class, ev -> {
+                assertThat(ev.status()).isEqualTo(ExchangeStatus.REJECTED);
+                assertThat(ev.actor()).isEqualTo("adm_01");
+                assertThat(ev.reason()).isEqualTo("Item damaged by the customer");
+            });
+        }
+
+        @Test
+        void cancelLogsWhoCancelled() {
+            existing(ExchangeStatus.PENDING_VERIFICATION);
+
+            service.cancel(19L, new CancelRequest("agt_call_07", "Customer changed their mind"));
+
+            assertThat(publishedEvents()).singleElement().isInstanceOfSatisfying(ExchangeLoggedEvent.class, ev -> {
+                assertThat(ev.status()).isEqualTo(ExchangeStatus.CANCELLED);
+                assertThat(ev.actor()).isEqualTo("agt_call_07");
+            });
         }
     }
 }
