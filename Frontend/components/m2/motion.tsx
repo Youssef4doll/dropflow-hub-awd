@@ -30,6 +30,7 @@ export const reduced = () => typeof window !== "undefined" && window.matchMedia(
 export function useEnter<T extends HTMLElement = HTMLDivElement>() {
   const root = useRef<T>(null);
   const triggers = useRef<ScrollTrigger[]>([]);
+  const pending = useRef(new Set<HTMLElement>());
   useLayoutEffect(() => {
     setup();
     if (!root.current) return;
@@ -38,12 +39,15 @@ export function useEnter<T extends HTMLElement = HTMLDivElement>() {
     fresh.forEach((el) => el.setAttribute("data-revealed", ""));
     if (reduced()) return;
     gsap.set(fresh, { autoAlpha: 0, y: "2em" });
+    fresh.forEach((el) => pending.current.add(el));
     triggers.current.push(
       ...ScrollTrigger.batch(fresh, {
         start: "top 92%",
         once: true,
-        onEnter: (batch) =>
-          gsap.to(batch, { autoAlpha: 1, y: 0, duration: 1.1, stagger: 0.05, overwrite: true, clearProps: "opacity,visibility,transform" }),
+        onEnter: (batch) => {
+          batch.forEach((el) => pending.current.delete(el as HTMLElement));
+          gsap.to(batch, { autoAlpha: 1, y: 0, duration: 1.1, stagger: 0.05, overwrite: true, clearProps: "opacity,visibility,transform" });
+        },
       })
     );
   });
@@ -51,6 +55,13 @@ export function useEnter<T extends HTMLElement = HTMLDivElement>() {
     () => () => {
       triggers.current.forEach((t) => t.kill());
       triggers.current = [];
+      // Éléments cachés mais pas encore révélés (double montage de React en dev, démontage) :
+      // on les rend à l'état initial pour que le prochain passage les reprenne. Sinon ils restent invisibles.
+      pending.current.forEach((el) => {
+        el.removeAttribute("data-revealed");
+        gsap.set(el, { clearProps: "opacity,visibility,transform" });
+      });
+      pending.current.clear();
     },
     []
   );
