@@ -1,3 +1,6 @@
+# Nom de projet fixe : Docker garde la meme base MySQL (volume m3-order-callcenter_m3_mysql_data)
+name: m3-order-callcenter
+
 services:
 
   mysql:
