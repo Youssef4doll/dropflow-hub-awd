@@ -6,10 +6,10 @@ import type { LogType, OrderStatus, Platform } from "@/lib/m2";
 import { RollLabel, SplitHeading } from "./motion";
 
 export const STATUS_META: Record<OrderStatus, { label: string; pill: string; color: string }> = {
-  RECEIVED: { label: "Reçue", pill: "is--received", color: "#2f4fd8" },
-  IMPORTED: { label: "Importée", pill: "is--imported", color: "#57c900" },
-  REJECTED: { label: "Refusée", pill: "is--rejected", color: "#f84131" },
-  QUARANTINED: { label: "Quarantaine", pill: "is--quarantined", color: "#e0a100" },
+  RECEIVED: { label: "Reçue", pill: "is--received", color: "var(--df-sky)" },
+  IMPORTED: { label: "Importée", pill: "is--imported", color: "var(--df-aqua)" },
+  REJECTED: { label: "Refusée", pill: "is--rejected", color: "var(--df-coral)" },
+  QUARANTINED: { label: "Quarantaine", pill: "is--quarantined", color: "var(--df-amber)" },
 };
 
 export const STATUSES: OrderStatus[] = ["RECEIVED", "IMPORTED", "REJECTED", "QUARANTINED"];
@@ -28,7 +28,7 @@ export function StatusBadge({ status }: { status: OrderStatus }) {
 export function StatusBar({ counts, dark = false }: { counts: Record<OrderStatus, number>; dark?: boolean }) {
   const total = STATUSES.reduce((sum, s) => sum + counts[s], 0);
   return (
-    <div className="flex h-[0.375em] w-full overflow-hidden rounded-full gap-[0.125em]" style={{ background: dark ? "rgba(244,244,244,.1)" : "#eaeaea" }}>
+    <div className="flex h-[0.375em] w-full overflow-hidden rounded-full gap-[0.125em]" style={{ background: "var(--df-line)" }}>
       {total > 0 &&
         STATUSES.map((s) =>
           counts[s] > 0 ? (
@@ -62,8 +62,8 @@ export function ShopAvatar({ name, platform, size = "md" }: { name: string; plat
   const dims = size === "lg" ? "w-[4.5em] h-[4.5em] text-[1.25em]" : "w-[3em] h-[3em] text-[0.9375em]";
   return (
     <div
-      className={`${dims} shrink-0 rounded-[0.5em] grid place-items-center font-medium tracking-[-0.04em]`}
-      style={{ background: shopify ? "#a1ff62" : "#6840ff", color: shopify ? "#151313" : "#fff" }}
+      className={`${dims} df-avatar shrink-0 rounded-[0.75em] grid place-items-center font-semibold tracking-[-0.04em]`}
+      data-platform={shopify ? "shopify" : "woo"}
     >
       {initials}
     </div>
@@ -137,8 +137,8 @@ export function money(amount: number | null | undefined, currency: string | null
 
 export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: () => void }) {
   return (
-    <div role="alert" className="df-card flex items-center justify-between gap-[1em] p-[1em_1.25em]" style={{ borderColor: "#ffc9c2", background: "#fff6f5" }}>
-      <span className="flex items-center gap-[0.75em] text-[0.9375em]" style={{ color: "#b3200f" }}>
+    <div role="alert" className="df-card flex items-center justify-between gap-[1em] p-[1em_1.25em]" style={{ borderColor: "var(--df-coral-line)", background: "var(--df-coral-soft)" }}>
+      <span className="flex items-center gap-[0.75em] text-[0.9375em]" style={{ color: "var(--df-coral)" }}>
         <AlertTriangle className="w-[1.125em] h-[1.125em] shrink-0" />
         {message}
       </span>
@@ -154,7 +154,7 @@ export function ErrorBanner({ message, onRetry }: { message: string; onRetry?: (
 export function Spinner({ label = "Chargement…" }: { label?: string }) {
   return (
     <div className="flex items-center gap-[0.75em] py-[3em] justify-center df-small">
-      <span className="w-[1em] h-[1em] rounded-full border-2 border-[#e1e1e1] border-t-[#201d1d] animate-spin" />
+      <span className="w-[1em] h-[1em] rounded-full border-2 border-[var(--df-line)] border-t-[var(--df-aqua)] animate-spin" />
       {label}
     </div>
   );
@@ -179,7 +179,7 @@ export function PageHeader({
     <header className="flex flex-col lg:flex-row lg:items-end justify-between gap-[2em] pt-[2em]">
       <div className="min-w-0 max-w-[46em] flex flex-col gap-[1.25em]">
         {eyebrow && (
-          <span data-reveal className="df-eyebrow is--lime">
+          <span data-reveal className="df-eyebrow is--aqua">
             {eyebrow}
           </span>
         )}
@@ -202,10 +202,10 @@ export function PageHeader({
 export function SearchInput({ value, onChange, placeholder }: { value: string; onChange: (v: string) => void; placeholder: string }) {
   return (
     <div className="relative w-full sm:w-[18em]">
-      <Search className="absolute left-[0.875em] top-1/2 -translate-y-1/2 w-[1em] h-[1em] text-[#817f7f] pointer-events-none" />
+      <Search className="absolute left-[0.875em] top-1/2 -translate-y-1/2 w-[1em] h-[1em] text-[var(--df-muted)] pointer-events-none" />
       <input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="df-input is--search" />
       {value && (
-        <button onClick={() => onChange("")} className="absolute right-[0.5em] top-1/2 -translate-y-1/2 p-[0.25em] text-[#817f7f] hover:text-[#201d1d]" aria-label="Effacer">
+        <button onClick={() => onChange("")} className="absolute right-[0.5em] top-1/2 -translate-y-1/2 p-[0.25em] text-[var(--df-muted)] hover:text-[var(--df-text)]" aria-label="Effacer">
           <X className="w-[0.875em] h-[0.875em]" />
         </button>
       )}
@@ -216,7 +216,7 @@ export function SearchInput({ value, onChange, placeholder }: { value: string; o
 export function EmptyState({ icon: Icon, title, hint, action }: { icon: LucideIcon; title: string; hint?: string; action?: React.ReactNode }) {
   return (
     <div className="px-[1.5em] py-[4em] flex flex-col items-center text-center gap-[1em]">
-      <div className="w-[3.5em] h-[3.5em] rounded-[0.5em] bg-[#f4f4f4] grid place-items-center">
+      <div className="w-[3.5em] h-[3.5em] rounded-[0.5em] bg-[var(--df-raised)] grid place-items-center">
         <Icon className="w-[1.375em] h-[1.375em]" strokeWidth={1.25} />
       </div>
       <p className="df-h-s">{title}</p>
@@ -237,9 +237,9 @@ export function Toast({ toast, onClose }: { toast: ToastMsg; onClose: () => void
   }, [toast, onClose]);
   if (!toast) return null;
   const meta = {
-    success: { icon: CheckCircle2, color: "#a1ff62" },
-    error: { icon: AlertTriangle, color: "#f84131" },
-    info: { icon: Info, color: "#b8b8b8" },
+    success: { icon: CheckCircle2, color: "var(--df-aqua)" },
+    error: { icon: AlertTriangle, color: "var(--df-coral)" },
+    info: { icon: Info, color: "var(--df-muted)" },
   }[toast.kind];
   const Icon = meta.icon;
   return (

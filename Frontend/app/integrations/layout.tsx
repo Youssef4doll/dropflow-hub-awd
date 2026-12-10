@@ -1,21 +1,22 @@
 import { auth } from "@/auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
-import { DM_Mono, Inter_Tight } from "next/font/google";
+import { Bricolage_Grotesque, JetBrains_Mono } from "next/font/google";
 import { FlaskConical, LogOut } from "lucide-react";
 import Nav from "@/components/m2/Nav";
 import LivePulse from "@/components/m2/LivePulse";
-import { IntroLoader } from "@/components/m2/motion";
-import "./osmo.css";
+import Ticker from "@/components/m2/Ticker";
+import { FlowGlyph, IntroLoader, ShellEffects } from "@/components/m2/motion";
+import "./flow.css";
 
 export const dynamic = "force-dynamic";
 
 const AUTH_DISABLED = process.env.AUTH_DISABLED === "true";
 
-const sans = Inter_Tight({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-df-sans", display: "swap" });
-const mono = DM_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-df-mono", display: "swap" });
+const sans = Bricolage_Grotesque({ subsets: ["latin"], weight: ["400", "500", "600"], variable: "--font-df-sans", display: "swap" });
+const mono = JetBrains_Mono({ subsets: ["latin"], weight: ["400", "500"], variable: "--font-df-mono", display: "swap" });
 
-/** M2 — Intégrations boutiques : mise en page commune (thème inspiré d'Osmo). */
+/** M2 — Intégrations boutiques : mise en page commune (thème « Flow »). */
 export default async function IntegrationsLayout({ children }: { children: React.ReactNode }) {
   const session = AUTH_DISABLED ? null : await auth();
   if (!AUTH_DISABLED && !session?.user) {
@@ -25,21 +26,28 @@ export default async function IntegrationsLayout({ children }: { children: React
   return (
     <div className={`${sans.variable} ${mono.variable} df-shell`}>
       <IntroLoader />
-      <div aria-hidden className="df-guides">
-        <span className="df-guides__line is--center" />
+      <ShellEffects />
+      <div aria-hidden className="df-atmos">
+        <span data-aurora className="df-aurora__blob is--aqua" />
+        <span data-aurora className="df-aurora__blob is--sky" />
+        <span data-aurora className="df-aurora__blob is--coral" />
+        <span className="df-grid" />
+        <span className="df-grain" />
       </div>
 
       {AUTH_DISABLED && (
-        <div className="relative z-[31] flex items-center justify-center gap-[0.5em] py-[0.5em] px-[1em] text-[0.75em] bg-[#201d1d] text-[#f4f4f4]">
-          <FlaskConical className="w-[1.1em] h-[1.1em] text-[#a1ff62]" />
-          <span className="df-mono uppercase tracking-[0.03em]">Mode démonstration</span>
-          <span className="opacity-60">· Keycloak désactivé (AUTH_DISABLED=true), poste de développement uniquement</span>
+        <div className="relative z-[31] flex items-center justify-center gap-[0.5em] py-[0.5em] px-[1em] text-[0.75em] border-b border-[var(--df-line)] bg-[var(--df-deep)] text-[var(--df-muted)]">
+          <FlaskConical className="w-[1.1em] h-[1.1em] text-[var(--df-amber)]" />
+          <span className="df-mono uppercase tracking-[0.08em] text-[var(--df-amber)]">Mode démonstration</span>
+          <span>· Keycloak désactivé (AUTH_DISABLED=true), poste de développement uniquement</span>
         </div>
       )}
 
       <header className="df-nav">
         <Link href="/dashboard" className="df-nav__brand" title="Retour au tableau de bord">
-          <span className="df-nav__logo">DF</span>
+          <span className="df-nav__logo">
+            <FlowGlyph />
+          </span>
           <span className="hidden sm:block">
             <span className="df-nav__name">DropFlow</span>
             <span className="df-nav__sub df-mono">M2 · Intégrations</span>
@@ -51,19 +59,20 @@ export default async function IntegrationsLayout({ children }: { children: React
         <div className="df-nav__right">
           <LivePulse />
           {session?.user && (
-            <a href="/api/auth/logout" className="df-btn is--ghost-dark is--small" title="Déconnexion">
+            <a href="/api/auth/logout" className="df-btn is--ghost is--small" title="Déconnexion">
               <LogOut className="df-btn__icon" />
               <span className="hidden sm:inline">Déconnexion</span>
             </a>
           )}
         </div>
       </header>
+      <Ticker />
 
-      <main className="df-container flex-1 pt-[3em] pb-[6em]">{children}</main>
+      <main className="df-container flex-1 pt-[3.5em] pb-[6em]">{children}</main>
 
-      <footer className="relative z-[1] border-t border-[#e1e1e1] bg-[#f4f4f4]">
-        <div className="df-container flex flex-col sm:flex-row items-center justify-between gap-[0.75em] py-[1.5em]">
-          <span className="df-eyebrow">Shopify / WooCommerce → Gateway → M2 → M1 → RabbitMQ → M3</span>
+      <footer className="relative border-t border-[var(--df-line)]">
+        <div className="df-container flex flex-col sm:flex-row items-center justify-between gap-[0.75em] py-[1.75em]">
+          <span className="df-eyebrow is--aqua">Shopify / WooCommerce → Gateway → M2 → M1 → RabbitMQ → M3</span>
           <span className="df-small df-mono">dropflow.events.topic</span>
         </div>
       </footer>

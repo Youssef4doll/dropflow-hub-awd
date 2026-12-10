@@ -27,18 +27,14 @@ export default function LivePulse() {
   }, []);
 
   const meta = {
-    checking: { bg: "rgba(244,244,244,.08)", fg: "#b8b8b8", text: "Vérification" },
-    up: { bg: "#a1ff62", fg: "#151313", text: "M2 en ligne" },
-    down: { bg: "#f84131", fg: "#ffffff", text: "M2 injoignable" },
+    checking: { pill: "is--neutral", text: "Vérification" },
+    up: { pill: "is--imported is--live", text: "M2 en ligne" },
+    down: { pill: "is--rejected is--live", text: "M2 injoignable" },
   }[health];
 
   return (
-    <span
-      className="hidden md:inline-flex items-center gap-[0.5em] h-[2.25em] px-[0.875em] rounded-[0.3125em] text-[0.875em]"
-      style={{ background: meta.bg, color: meta.fg }}
-      title="État de la Gateway et du service M2"
-    >
-      <span className={`w-[0.5em] h-[0.5em] rounded-full ${health === "up" ? "animate-pulse" : ""}`} style={{ background: "currentColor" }} />
+    <span className={`df-pill ${meta.pill} !hidden md:!inline-flex`} title="État de la Gateway et du service M2">
+      <span className="df-pill__dot" />
       {meta.text}
     </span>
   );

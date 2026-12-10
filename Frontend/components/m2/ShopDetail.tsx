@@ -188,7 +188,7 @@ export default function ShopDetail({ shopId }: { shopId: string }) {
             <button onClick={sync} disabled={syncing} className="df-btn is--warn" title="Rejoue les commandes en quarantaine (M1 était indisponible)">
               <RefreshCw className={`df-btn__icon ${syncing ? "animate-spin" : ""}`} strokeWidth={1.75} />
               <RollLabel>Synchroniser</RollLabel>
-              {counts.QUARANTINED > 0 && <span className="relative z-[1] df-mono text-[0.75em] px-[0.5em] rounded-[0.25em] bg-[#f2dc9b]">{counts.QUARANTINED}</span>}
+              {counts.QUARANTINED > 0 && <span className="relative z-[1] df-mono text-[0.75em] px-[0.5em] rounded-[0.25em] bg-[var(--df-amber-soft)]">{counts.QUARANTINED}</span>}
             </button>
             <button onClick={toggleActive} className="df-btn is--ghost">
               <Power className="df-btn__icon" strokeWidth={1.75} />
@@ -209,10 +209,10 @@ export default function ShopDetail({ shopId }: { shopId: string }) {
                 setTab("orders");
                 setFilter(s);
               }}
-              className={`df-card is--link text-left p-[1.5em] flex flex-col gap-[1.5em] ${featured ? "is--dark" : ""}`}
+              className={`df-card is--link text-left p-[1.5em] flex flex-col gap-[1.5em] ${featured ? "is--deep" : ""}`}
             >
               <div className="flex items-center justify-between w-full">
-                <span className="df-eyebrow" style={featured ? { color: "#b8b8b8" } : undefined}>
+                <span className="df-eyebrow" style={featured ? { color: "var(--df-muted)" } : undefined}>
                   {STATUS_META[s].label}
                 </span>
                 <span className="w-[0.625em] h-[0.625em] rounded-full" style={{ background: STATUS_META[s].color }} />
@@ -231,7 +231,7 @@ export default function ShopDetail({ shopId }: { shopId: string }) {
       <WebhookConfig shop={shop} />
 
       <div className="flex flex-col gap-[1.5em]">
-        <div data-reveal className="flex flex-col sm:flex-row sm:items-end justify-between gap-[1em] pb-[1.25em] border-b border-[#e1e1e1]">
+        <div data-reveal className="flex flex-col sm:flex-row sm:items-end justify-between gap-[1em] pb-[1.25em] border-b border-[var(--df-line)]">
           <h2 className="df-h-l">Activité</h2>
           <div ref={tabsRef} className="df-seg is--light w-fit max-w-full overflow-x-auto" role="tablist">
             <span data-flip-bg className="df-seg__bg" />
@@ -295,7 +295,7 @@ function WebhookConfig({ shop }: { shop: Shop }) {
   return (
     <section data-reveal className="df-card p-[2em] grid grid-cols-1 lg:grid-cols-[18em_1fr] gap-[2em]">
       <div className="flex flex-col gap-[0.75em]">
-        <span className="df-eyebrow is--purple">Configuration</span>
+        <span className="df-eyebrow is--sky">Configuration</span>
         <h2 className="df-h-m">Webhook</h2>
         <p className="df-small">
           À renseigner dans l&apos;administration {shop.platform === "SHOPIFY" ? "Shopify" : "WooCommerce"} (événement « commande créée »).
@@ -397,7 +397,7 @@ function OrdersTab({
             hint={filter !== "ALL" || query ? "Changez le filtre ou la recherche." : "Envoyez un webhook de test pour voir une commande arriver en direct."}
             action={
               filter === "ALL" && !query ? (
-                <button onClick={onTest} className="df-btn is--lime">
+                <button onClick={onTest} className="df-btn is--primary">
                   <FlaskConical className="df-btn__icon" />
                   <RollLabel>Tester un webhook</RollLabel>
                 </button>
@@ -443,7 +443,7 @@ function OrdersTab({
                           <div className="df-small">{order.normalized.shippingCity ?? ""}</div>
                         </>
                       ) : (
-                        <span className="text-[#b8b8b8]">—</span>
+                        <span className="text-[var(--df-muted)]">—</span>
                       )}
                     </td>
                     <td className="text-right tabular-nums font-medium whitespace-nowrap">
@@ -487,9 +487,9 @@ function OrderDrawer({ orderId, onClose }: { orderId: string; onClose: () => voi
     <>
       <div className="df-overlay" onClick={onClose} />
       <aside ref={panel} role="dialog" aria-modal="true" className="df-drawer df-scroll">
-        <div className="sticky top-0 z-10 bg-white flex items-start justify-between gap-[1em] p-[1.75em_1.75em_1.25em] border-b border-[#eaeaea]">
+        <div className="sticky top-0 z-10 bg-[#07141a] flex items-start justify-between gap-[1em] p-[1.75em_1.75em_1.25em] border-b border-[var(--df-line)]">
           <div className="flex flex-col gap-[0.75em]">
-            <span className="df-eyebrow is--purple">Commande</span>
+            <span className="df-eyebrow is--sky">Commande</span>
             <h2 className="df-h-m df-mono" style={{ letterSpacing: "-0.02em" }}>
               {order?.externalOrderId ?? "…"}
             </h2>
@@ -506,15 +506,15 @@ function OrderDrawer({ orderId, onClose }: { orderId: string; onClose: () => voi
           {order && (
             <>
               {order.failureReason && (
-                <div className="p-[1em] rounded-[0.5em] text-[0.9375em]" style={{ background: "#ffe7e4", color: "#b3200f" }}>
-                  <div className="df-label" style={{ color: "#b3200f" }}>
+                <div className="p-[1em] rounded-[0.5em] text-[0.9375em]" style={{ background: "var(--df-coral-soft)", color: "var(--df-coral)" }}>
+                  <div className="df-label" style={{ color: "var(--df-coral)" }}>
                     Motif
                   </div>
                   {order.failureReason}
                 </div>
               )}
 
-              <dl className="grid grid-cols-2 gap-px rounded-[0.5em] overflow-hidden border border-[#eaeaea] bg-[#eaeaea]">
+              <dl className="grid grid-cols-2 gap-px rounded-[0.5em] overflow-hidden border border-[var(--df-line)] bg-[var(--df-line)]">
                 <Info label="Reçue le" value={dateTime(order.receivedAt)} />
                 <Info label="Traitée le" value={dateTime(order.processedAt)} />
                 <Info label="Tentatives d'import" value={String(order.attempts)} />
@@ -525,7 +525,7 @@ function OrderDrawer({ orderId, onClose }: { orderId: string; onClose: () => voi
                 <>
                   <section>
                     <h3 className="df-label">Commande normalisée (envoyée à M3)</h3>
-                    <dl className="grid grid-cols-2 gap-px rounded-[0.5em] overflow-hidden border border-[#eaeaea] bg-[#eaeaea]">
+                    <dl className="grid grid-cols-2 gap-px rounded-[0.5em] overflow-hidden border border-[var(--df-line)] bg-[var(--df-line)]">
                       <Info label="Client" value={n.customerName ?? "—"} />
                       <Info label="Téléphone" value={n.customerPhone ?? "—"} mono />
                       <Info label="E-mail" value={n.customerEmail ?? "—"} />
@@ -540,7 +540,7 @@ function OrderDrawer({ orderId, onClose }: { orderId: string; onClose: () => voi
 
                   <section>
                     <h3 className="df-label">Articles vérifiés auprès de M1</h3>
-                    <div className="rounded-[0.5em] border border-[#eaeaea] overflow-hidden">
+                    <div className="rounded-[0.5em] border border-[var(--df-line)] overflow-hidden">
                       <table className="df-table">
                         <thead>
                           <tr>
@@ -574,7 +574,7 @@ function OrderDrawer({ orderId, onClose }: { orderId: string; onClose: () => voi
                   <h3 className="df-label !mb-0">Payload brut reçu (JSONB)</h3>
                   <CopyButton value={JSON.stringify(detail.rawPayload, null, 2)} />
                 </div>
-                <pre className="p-[1.25em] rounded-[0.5em] bg-[#201d1d] text-[#e1e1e1] df-mono text-[0.75em] leading-[1.6] overflow-x-auto max-h-[28em] df-scroll">
+                <pre className="p-[1.25em] rounded-[0.5em] bg-[var(--df-deep)] text-[var(--df-text)] df-mono text-[0.75em] leading-[1.6] overflow-x-auto max-h-[28em] df-scroll">
                   {JSON.stringify(detail.rawPayload, null, 2)}
                 </pre>
               </section>
@@ -588,7 +588,7 @@ function OrderDrawer({ orderId, onClose }: { orderId: string; onClose: () => voi
 
 function Info({ label, value, mono = false, strong = false }: { label: string; value: string; mono?: boolean; strong?: boolean }) {
   return (
-    <div className="bg-white px-[1em] py-[0.875em] h-full">
+    <div className="bg-[#07141a] px-[1em] py-[0.875em] h-full">
       <dt className="df-small">{label}</dt>
       <dd className={`mt-[0.25em] break-words ${mono ? "df-mono text-[0.8125em]" : "text-[0.9375em]"} ${strong ? "font-medium text-[1.125em]" : ""}`}>{value}</dd>
     </div>
@@ -635,13 +635,13 @@ function WebhookTester({ shop, onSent, onOpenOrders }: { shop: Shop; onSent: () 
   }
 
   const ok = result !== null && (result.status === 202 || result.status === 200);
-  const tone = result === null ? null : ok ? { bg: "#e9ffd9", fg: "#2b6a00" } : result.status === 0 ? { bg: "#ffe7e4", fg: "#b3200f" } : { bg: "#fff4d6", fg: "#8a5a00" };
+  const tone = result === null ? null : ok ? { bg: "var(--df-aqua-soft)", fg: "var(--df-aqua)" } : result.status === 0 ? { bg: "var(--df-coral-soft)", fg: "var(--df-coral)" } : { bg: "var(--df-amber-soft)", fg: "var(--df-amber)" };
 
   return (
     <div className="grid grid-cols-1 xl:grid-cols-2 gap-[0.75em]">
       <section className="df-card p-[1.75em] flex flex-col gap-[1.5em]">
         <div className="flex flex-col gap-[0.75em]">
-          <span className="df-eyebrow is--lime">Simulateur</span>
+          <span className="df-eyebrow is--aqua">Simulateur</span>
           <h2 className="df-h-m">Webhook {shop.platform === "SHOPIFY" ? "Shopify" : "WooCommerce"}</h2>
           <p className="df-small">
             Le navigateur signe le corps en HMAC-SHA256 avec le secret de la boutique, puis l&apos;envoie à la Gateway exactement comme le ferait la plateforme.
@@ -653,7 +653,7 @@ function WebhookTester({ shop, onSent, onOpenOrders }: { shop: Shop; onSent: () 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-[0.5em]">
             {SAMPLE_PRESETS.map((p, i) => (
               <button key={p.id} onClick={() => choose(p.id)} aria-pressed={preset === p.id} className="df-choice flex flex-col gap-[0.375em]">
-                <span className="df-mono text-[0.6875em] text-[#817f7f]">{String(i + 1).padStart(2, "0")}</span>
+                <span className="df-mono text-[0.6875em] text-[var(--df-muted)]">{String(i + 1).padStart(2, "0")}</span>
                 <span className="font-medium">{p.label}</span>
                 <span className="df-small">{p.hint}</span>
               </button>
@@ -678,33 +678,33 @@ function WebhookTester({ shop, onSent, onOpenOrders }: { shop: Shop; onSent: () 
 
         <label
           className="flex items-center gap-[0.75em] p-[1em] rounded-[0.5em] border cursor-pointer transition-colors"
-          style={badSignature ? { background: "#ffe7e4", borderColor: "#ffc9c2" } : { borderColor: "#eaeaea" }}
+          style={badSignature ? { background: "var(--df-coral-soft)", borderColor: "var(--df-coral-line)" } : { borderColor: "var(--df-line)" }}
         >
-          <input type="checkbox" checked={badSignature} onChange={(e) => setBadSignature(e.target.checked)} className="w-[1em] h-[1em]" style={{ accentColor: "#f84131" }} />
-          <ShieldX className="w-[1.125em] h-[1.125em] shrink-0" style={{ color: badSignature ? "#f84131" : "#817f7f" }} />
+          <input type="checkbox" checked={badSignature} onChange={(e) => setBadSignature(e.target.checked)} className="w-[1em] h-[1em]" style={{ accentColor: "var(--df-coral)" }} />
+          <ShieldX className="w-[1.125em] h-[1.125em] shrink-0" style={{ color: badSignature ? "var(--df-coral)" : "var(--df-muted)" }} />
           <span className="text-[0.9375em]">
-            Envoyer avec une <strong className="font-medium" style={{ color: "#b3200f" }}>mauvaise signature</strong>
+            Envoyer avec une <strong className="font-medium" style={{ color: "var(--df-coral)" }}>mauvaise signature</strong>
             <span className="block df-small">M2 doit répondre 401 et journaliser le refus.</span>
           </span>
         </label>
 
-        <button onClick={send} disabled={busy || !!jsonError || (!secret && !badSignature)} className="df-btn is--lime is--block">
+        <button onClick={send} disabled={busy || !!jsonError || (!secret && !badSignature)} className="df-btn is--primary is--block">
           {busy ? <span className="w-[1em] h-[1em] rounded-full border-2 border-black/20 border-t-black animate-spin" /> : <Send className="df-btn__icon" strokeWidth={1.75} />}
           <RollLabel>{busy ? "Envoi…" : "Envoyer le webhook"}</RollLabel>
         </button>
         {!secret && !badSignature && <p className="df-small text-center -mt-[0.75em]">Saisissez le secret pour signer la requête.</p>}
 
         {result && tone && (
-          <div className="rounded-[0.5em] overflow-hidden border border-[#eaeaea]">
+          <div className="rounded-[0.5em] overflow-hidden border border-[var(--df-line)]">
             <div className="flex items-center justify-between px-[1em] py-[0.75em]" style={{ background: tone.bg, color: tone.fg }}>
               <span className="df-eyebrow" style={{ color: tone.fg }}>
                 Réponse de la Gateway
               </span>
               <span className="df-mono font-medium">HTTP {result.status || "erreur"}</span>
             </div>
-            <pre className="p-[1em] bg-[#201d1d] text-[#e1e1e1] df-mono text-[0.75em] leading-[1.6] overflow-x-auto df-scroll">{JSON.stringify(result.body, null, 2)}</pre>
+            <pre className="p-[1em] bg-[var(--df-deep)] text-[var(--df-text)] df-mono text-[0.75em] leading-[1.6] overflow-x-auto df-scroll">{JSON.stringify(result.body, null, 2)}</pre>
             {ok && (
-              <button onClick={onOpenOrders} className="df-btn is--ghost is--block" style={{ borderRadius: 0, border: 0, borderTop: "1px solid #eaeaea" }}>
+              <button onClick={onOpenOrders} className="df-btn is--ghost is--block" style={{ borderRadius: 0, border: 0, borderTop: "1px solid var(--df-line)" }}>
                 <RollLabel>Voir la commande dans l&apos;onglet Commandes</RollLabel>
                 <ArrowRight className="df-btn__icon" />
               </button>
@@ -713,13 +713,13 @@ function WebhookTester({ shop, onSent, onOpenOrders }: { shop: Shop; onSent: () 
         )}
       </section>
 
-      <section className="df-card is--dark p-[1.75em] flex flex-col gap-[1em]">
+      <section className="df-card is--deep p-[1.75em] flex flex-col gap-[1em]">
         <div className="flex items-center justify-between">
-          <span className="df-eyebrow is--lime" style={{ color: "#b8b8b8" }}>
+          <span className="df-eyebrow is--aqua" style={{ color: "var(--df-muted)" }}>
             Corps de la requête
           </span>
           <div className="flex items-center gap-[0.5em]">
-            <span className="df-pill" style={jsonError ? { background: "#f84131", color: "#fff" } : { background: "#a1ff62", color: "#151313" }}>
+            <span className="df-pill" style={jsonError ? { background: "var(--df-coral)", color: "var(--df-text)" } : { background: "var(--df-aqua)", color: "var(--df-ink)" }}>
               {jsonError ? "JSON invalide" : "JSON valide"}
             </span>
             <button onClick={() => choose(preset)} className="df-btn is--ghost-dark is--small">
@@ -735,12 +735,12 @@ function WebhookTester({ shop, onSent, onOpenOrders }: { shop: Shop; onSent: () 
           aria-invalid={!!jsonError}
           className="flex-1 w-full min-h-[30em] p-[1.25em] rounded-[0.5em] df-mono text-[0.8125em] leading-[1.6] resize-y df-scroll focus:outline-none"
           style={{
-            background: "#151313",
-            color: "#e1e1e1",
-            border: `1px solid ${jsonError ? "#f84131" : "rgba(244,244,244,.1)"}`,
+            background: "var(--df-deep)",
+            color: "var(--df-text)",
+            border: `1px solid ${jsonError ? "var(--df-coral)" : "var(--df-line)"}`,
           }}
         />
-        <p className="text-[0.8125em] text-[#b8b8b8]">
+        <p className="text-[0.8125em] text-[var(--df-muted)]">
           Renvoyer le même identifiant de commande donne un 200 « doublon » : M2 ne crée jamais deux fois la même commande.
         </p>
       </section>

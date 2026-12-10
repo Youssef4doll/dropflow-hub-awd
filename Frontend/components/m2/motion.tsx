@@ -3,36 +3,57 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import gsap from "gsap";
 import { CustomEase } from "gsap/CustomEase";
+import { DrawSVGPlugin } from "gsap/DrawSVGPlugin";
+import { MotionPathPlugin } from "gsap/MotionPathPlugin";
+import { ScrambleTextPlugin } from "gsap/ScrambleTextPlugin";
+import { ScrollTrigger } from "gsap/ScrollTrigger";
 
-/* Courbes maison (style Osmo) : enregistrées une fois côté navigateur. */
+/* Plugins et courbes, enregistrés une seule fois côté navigateur. */
 let registered = false;
-function setup() {
+export function setup() {
   if (registered || typeof window === "undefined") return;
-  gsap.registerPlugin(CustomEase);
-  CustomEase.create("osmo", "M0,0 C0.625,0.05 0,1 1,1");
-  CustomEase.create("energy", "M0,0 C0.32,0.72 0,1 1,1");
-  gsap.defaults({ ease: "osmo", duration: 0.8 });
+  gsap.registerPlugin(CustomEase, DrawSVGPlugin, MotionPathPlugin, ScrambleTextPlugin, ScrollTrigger);
+  CustomEase.create("flow", "M0,0 C0.625,0.05 0,1 1,1");
+  CustomEase.create("snap", "M0,0 C0.32,0.72 0,1 1,1");
+  gsap.defaults({ ease: "flow", duration: 0.8 });
   registered = true;
 }
 
-/** Respecte « réduire les animations » du système : l'état change, mais instantanément. */
+/** « Réduire les animations » : l'état change quand même, mais instantanément. */
 export const reduced = () => typeof window !== "undefined" && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /**
- * Entrée en cascade des éléments marqués [data-reveal]. Seuls les nouveaux éléments sont animés :
- * l'écran se rafraîchit toutes les 3-5 s, les lignes déjà affichées ne rejouent pas l'animation.
+ * Révélation des éléments [data-reveal] à leur entrée dans l'écran (ScrollTrigger.batch).
+ * Seuls les nouveaux éléments sont pris en charge : les listes se rafraîchissent toutes les 3-5 s
+ * et les lignes déjà visibles ne doivent pas rejouer leur animation.
  */
 export function useEnter<T extends HTMLElement = HTMLDivElement>() {
   const root = useRef<T>(null);
+  const triggers = useRef<ScrollTrigger[]>([]);
   useLayoutEffect(() => {
     setup();
     if (!root.current) return;
-    const fresh = root.current.querySelectorAll<HTMLElement>("[data-reveal]:not([data-revealed])");
+    const fresh = Array.from(root.current.querySelectorAll<HTMLElement>("[data-reveal]:not([data-revealed])"));
     if (fresh.length === 0) return;
     fresh.forEach((el) => el.setAttribute("data-revealed", ""));
     if (reduced()) return;
-    gsap.fromTo(fresh, { autoAlpha: 0, y: "1.5em" }, { autoAlpha: 1, y: 0, duration: 1, stagger: 0.04, clearProps: "opacity,visibility,transform" });
+    gsap.set(fresh, { autoAlpha: 0, y: "2em" });
+    triggers.current.push(
+      ...ScrollTrigger.batch(fresh, {
+        start: "top 92%",
+        once: true,
+        onEnter: (batch) =>
+          gsap.to(batch, { autoAlpha: 1, y: 0, duration: 1.1, stagger: 0.05, overwrite: true, clearProps: "opacity,visibility,transform" }),
+      })
+    );
   });
+  useEffect(
+    () => () => {
+      triggers.current.forEach((t) => t.kill());
+      triggers.current = [];
+    },
+    []
+  );
   return root;
 }
 
@@ -42,7 +63,7 @@ export function useIntro<T extends HTMLElement = HTMLDivElement>(from: gsap.Twee
   useLayoutEffect(() => {
     setup();
     if (!el.current || reduced()) return;
-    const tween = gsap.from(el.current, { duration: 0.7, ease: "osmo", clearProps: "opacity,transform", ...from });
+    const tween = gsap.from(el.current, { duration: 0.7, ease: "flow", clearProps: "opacity,transform", ...from });
     return () => {
       tween.kill();
     };
@@ -51,24 +72,31 @@ export function useIntro<T extends HTMLElement = HTMLDivElement>(from: gsap.Twee
   return el;
 }
 
-/** Titre révélé mot par mot depuis un masque (yPercent 110 → 0). */
+/** Titre révélé mot par mot depuis un masque, avec une légère rotation qui se redresse. */
 export function SplitHeading({
   text,
   as: Tag = "h1",
   className = "",
   delay = 0,
+  accent,
 }: {
   text: string;
   as?: "h1" | "h2" | "h3";
   className?: string;
   delay?: number;
+  /** Mot mis en valeur par le dégradé animé. */
+  accent?: string;
 }) {
   const ref = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     setup();
     const words = ref.current?.querySelectorAll<HTMLElement>("[data-split-word]");
     if (!words?.length || reduced()) return;
-    const tween = gsap.fromTo(words, { yPercent: 110 }, { yPercent: 0, duration: 1.1, stagger: 0.035, delay, clearProps: "transform" });
+    const tween = gsap.fromTo(
+      words,
+      { yPercent: 115, rotate: 4 },
+      { yPercent: 0, rotate: 0, duration: 1.2, stagger: 0.06, delay, transformOrigin: "0% 100%", clearProps: "transform" }
+    );
     return () => {
       tween.kill();
     };
@@ -78,7 +106,7 @@ export function SplitHeading({
     <Tag ref={ref} className={className} aria-label={text}>
       {words.map((word, i) => (
         <span key={i} aria-hidden className="df-split__mask">
-          <span data-split-word className="df-split__word">
+          <span data-split-word className={`df-split__word ${word === accent ? "df-grad" : ""}`}>
             {word}
             {i < words.length - 1 ? " " : ""}
           </span>
@@ -89,8 +117,8 @@ export function SplitHeading({
 }
 
 /**
- * Pastille qui glisse entre les éléments d'une barre segmentée. Sous React, on ne déplace pas
- * l'indicateur dans le DOM (React en garde la propriété) : on mesure la cible et on anime position et taille.
+ * Pastille qui glisse entre les éléments d'une barre segmentée. Sous React, l'indicateur reste à sa
+ * place dans le DOM : on mesure la cible et on anime position et taille.
  * Suit le survol et le focus clavier, puis revient sur l'élément actif ([data-flip-active]).
  */
 export function useFlipPill<T extends HTMLElement = HTMLDivElement>(deps: unknown[] = []) {
@@ -102,7 +130,7 @@ export function useFlipPill<T extends HTMLElement = HTMLDivElement>(deps: unknow
     const bg = root.querySelector<HTMLElement>("[data-flip-bg]");
     const items = Array.from(root.querySelectorAll<HTMLElement>("[data-flip-item]"));
     if (!bg || items.length === 0) return;
-    const duration = reduced() ? 0 : 0.45;
+    const duration = reduced() ? 0 : 0.5;
     let current: HTMLElement | null = null;
 
     const moveTo = (target: HTMLElement | null, instant = false) => {
@@ -121,7 +149,7 @@ export function useFlipPill<T extends HTMLElement = HTMLDivElement>(deps: unknow
         height: target.offsetHeight,
         autoAlpha: 1,
         duration: instant || first ? 0 : duration,
-        ease: "osmo",
+        ease: "flow",
       });
     };
     const active = () => root.querySelector<HTMLElement>("[data-flip-active]");
@@ -155,29 +183,20 @@ export function useFlipPill<T extends HTMLElement = HTMLDivElement>(deps: unknow
   return wrap;
 }
 
-/** Compteur animé : glisse de l'ancienne valeur vers la nouvelle quand les commandes arrivent. */
+/** Chiffre qui se « décode » (ScrambleText) quand sa valeur change. */
 export function CountUp({ value, className }: { value: number; className?: string }) {
   const el = useRef<HTMLSpanElement>(null);
-  const shown = useRef({ n: 0 });
+  const shown = useRef<number | null>(null);
   useEffect(() => {
     setup();
     const node = el.current;
-    if (!node) return;
+    if (!node || shown.current === value) return;
+    shown.current = value;
     if (reduced()) {
       node.textContent = String(value);
-      shown.current.n = value;
       return;
     }
-    const changed = value !== shown.current.n;
-    const tween = gsap.to(shown.current, {
-      n: value,
-      duration: 1.2,
-      ease: "osmo",
-      onUpdate: () => {
-        node.textContent = String(Math.round(shown.current.n));
-      },
-    });
-    if (changed) gsap.fromTo(node, { yPercent: 30, autoAlpha: 0.4 }, { yPercent: 0, autoAlpha: 1, duration: 0.8, clearProps: "transform,opacity,visibility" });
+    const tween = gsap.to(node, { duration: 1.1, ease: "none", scrambleText: { text: String(value), chars: "0123456789", speed: 0.6 } });
     return () => {
       tween.kill();
     };
@@ -202,16 +221,96 @@ export function RollLabel({ children }: { children: string }) {
 }
 
 /**
- * Chargement d'entrée : lettres qui montent, barre et compteur 0 → 100, puis le rideau se lève.
- * Joué une fois par session d'onglet (sessionStorage), jamais avec « réduire les animations ».
+ * Effets globaux de l'écran : l'aurore dérive lentement, les cartes suivent le pointeur (projecteur),
+ * les éléments [data-magnetic] sont attirés par la souris. Un seul écouteur pour toute la page.
+ */
+export function ShellEffects() {
+  useEffect(() => {
+    setup();
+    const tweens: gsap.core.Tween[] = [];
+    if (!reduced()) {
+      document.querySelectorAll<HTMLElement>("[data-aurora]").forEach((blob, i) => {
+        tweens.push(
+          gsap.to(blob, {
+            xPercent: gsap.utils.random(-25, 25),
+            yPercent: gsap.utils.random(-20, 20),
+            scale: gsap.utils.random(0.85, 1.2),
+            duration: 14 + i * 4,
+            ease: "sine.inOut",
+            repeat: -1,
+            yoyo: true,
+            repeatRefresh: true,
+          })
+        );
+      });
+    }
+
+    const finePointer = window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+    let magnet: HTMLElement | null = null;
+    const onMove = (e: PointerEvent) => {
+      const target = e.target as Element | null;
+      const card = target?.closest?.<HTMLElement>(".df-card");
+      if (card) {
+        const r = card.getBoundingClientRect();
+        card.style.setProperty("--mx", `${e.clientX - r.left}px`);
+        card.style.setProperty("--my", `${e.clientY - r.top}px`);
+      }
+      if (!finePointer || reduced()) return;
+      const m = target?.closest?.<HTMLElement>("[data-magnetic]") ?? null;
+      if (magnet && magnet !== m) {
+        gsap.to(magnet, { x: 0, y: 0, duration: 0.9, ease: "elastic.out(1, 0.4)" });
+      }
+      magnet = m;
+      if (m) {
+        const r = m.getBoundingClientRect();
+        gsap.to(m, { x: (e.clientX - r.left - r.width / 2) * 0.3, y: (e.clientY - r.top - r.height / 2) * 0.4, duration: 0.5, ease: "power3.out" });
+      }
+    };
+    window.addEventListener("pointermove", onMove, { passive: true });
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      tweens.forEach((t) => t.kill());
+    };
+  }, []);
+  return null;
+}
+
+/** Logo animé : une onde qui se dessine en boucle, avec un point qui la parcourt. */
+export function FlowGlyph() {
+  const ref = useRef<SVGSVGElement>(null);
+  useEffect(() => {
+    setup();
+    const svg = ref.current;
+    if (!svg || reduced()) return;
+    const path = svg.querySelector("path")!;
+    const dot = svg.querySelector("circle")!;
+    const tl = gsap.timeline({ repeat: -1, repeatDelay: 1.2 });
+    tl.fromTo(path, { drawSVG: "0% 0%" }, { drawSVG: "0% 100%", duration: 1.1, ease: "flow" })
+      .to(dot, { duration: 1.4, ease: "power1.inOut", motionPath: { path, align: path, alignOrigin: [0.5, 0.5] } }, 0)
+      .to(path, { drawSVG: "100% 100%", duration: 0.9, ease: "flow" }, 1.3);
+    return () => {
+      tl.kill();
+    };
+  }, []);
+  return (
+    <svg ref={ref} viewBox="0 0 24 24" aria-hidden>
+      <path d="M2 16 C 6 16, 7 6, 12 6 S 18 18, 22 8" fill="none" stroke="var(--df-aqua)" strokeWidth="2.2" strokeLinecap="round" />
+      <circle r="2.2" cx="2" cy="16" fill="var(--df-text)" />
+    </svg>
+  );
+}
+
+/**
+ * Chargement d'entrée : une ligne de flux se dessine à travers l'écran, le mot DropFlow se forme
+ * lettre par lettre, le compteur se décode, puis le rideau s'efface. Une fois par session d'onglet.
  */
 export function IntroLoader({ word = "DropFlow" }: { word?: string }) {
   const [show, setShow] = useState(false);
   const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (reduced() || sessionStorage.getItem("df:intro") === "1") return;
-    sessionStorage.setItem("df:intro", "1");
+    if (reduced() || sessionStorage.getItem("df:intro2") === "1") return;
+    sessionStorage.setItem("df:intro2", "1");
     setShow(true);
   }, []);
 
@@ -219,16 +318,16 @@ export function IntroLoader({ word = "DropFlow" }: { word?: string }) {
     if (!show || !root.current) return;
     setup();
     const el = root.current;
+    const paths = el.querySelectorAll("[data-loader-path]");
     const letters = el.querySelectorAll("[data-loader-letter]");
-    const fill = el.querySelector("[data-loader-fill]");
-    const count = el.querySelector<HTMLElement>("[data-loader-count]");
-    const counter = { n: 0 };
-    const tl = gsap.timeline({ defaults: { ease: "expo.inOut" }, onComplete: () => setShow(false) });
-    tl.fromTo(letters, { yPercent: 110 }, { yPercent: 0, stagger: 0.035, duration: 1.1 })
-      .fromTo(fill, { scaleX: 0 }, { scaleX: 1, duration: 1.3 }, 0.2)
-      .to(counter, { n: 100, duration: 1.3, onUpdate: () => void (count && (count.textContent = String(Math.round(counter.n)).padStart(3, "0"))) }, 0.2)
-      .to(letters, { yPercent: -110, stagger: 0.02, duration: 0.8 }, ">-0.1")
-      .to(el, { yPercent: -100, duration: 1 }, "<0.2");
+    const count = el.querySelector("[data-loader-count]");
+    const tl = gsap.timeline({ onComplete: () => setShow(false) });
+    tl.fromTo(paths, { drawSVG: "0% 0%" }, { drawSVG: "0% 100%", duration: 1.4, stagger: 0.15, ease: "expo.inOut" })
+      .fromTo(letters, { yPercent: 120, rotate: 6 }, { yPercent: 0, rotate: 0, stagger: 0.04, duration: 1, ease: "expo.out" }, 0.4)
+      .to(count, { duration: 1.3, scrambleText: { text: "100", chars: "0123456789" } }, 0.2)
+      .to(paths, { drawSVG: "100% 100%", duration: 0.9, ease: "expo.inOut" }, ">-0.1")
+      .to(letters, { yPercent: -120, stagger: 0.025, duration: 0.7, ease: "expo.in" }, "<")
+      .to(el, { clipPath: "inset(0% 0% 100% 0%)", duration: 0.9, ease: "expo.inOut" }, ">-0.2");
     return () => {
       tl.kill();
     };
@@ -236,24 +335,23 @@ export function IntroLoader({ word = "DropFlow" }: { word?: string }) {
 
   if (!show) return null;
   return (
-    <div ref={root} className="df-loader" aria-hidden>
-      <div className="flex justify-between items-center">
-        <span className="df-eyebrow is--lime">M2 · Integration Service</span>
-        <span className="df-loader__count">
+    <div ref={root} className="df-loader" aria-hidden style={{ clipPath: "inset(0% 0% 0% 0%)" }}>
+      <svg viewBox="0 0 1440 900" preserveAspectRatio="none">
+        <path data-loader-path className="df-loader__path" d="M-20 640 C 260 640, 360 260, 720 260 S 1180 700, 1460 420" />
+        <path data-loader-path className="df-loader__path" style={{ stroke: "var(--df-sky)", opacity: 0.6 }} d="M-20 700 C 300 700, 420 330, 720 330 S 1140 760, 1460 500" />
+      </svg>
+      <div className="df-loader__word">
+        {word.split("").map((c, i) => (
+          <span key={i} data-loader-letter className={`df-loader__letter ${i >= 4 ? "df-grad" : ""}`}>
+            {c}
+          </span>
+        ))}
+      </div>
+      <div className="df-loader__meta">
+        <span>M2 · INTEGRATION SERVICE</span>
+        <span>
           <span data-loader-count>000</span>%
         </span>
-      </div>
-      <div className="flex flex-col gap-[1.5em]">
-        <div className="df-loader__title">
-          {word.split("").map((c, i) => (
-            <span key={i} data-loader-letter className="df-loader__letter">
-              {c}
-            </span>
-          ))}
-        </div>
-        <div className="df-loader__bar">
-          <div data-loader-fill className="df-loader__fill" />
-        </div>
       </div>
     </div>
   );

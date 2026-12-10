@@ -54,7 +54,7 @@ export default function GlobalLogs() {
         description="Tous les échanges avec les boutiques : webhooks reçus, signatures refusées, imports, quarantaines. Actualisé toutes les 3 secondes."
       />
 
-      <div data-reveal className="flex flex-col sm:flex-row sm:items-center justify-between gap-[0.75em] pb-[1.25em] border-b border-[#e1e1e1]">
+      <div data-reveal className="flex flex-col sm:flex-row sm:items-center justify-between gap-[0.75em] pb-[1.25em] border-b border-[var(--df-line)]">
         <div ref={groups} className="df-seg is--light w-fit" role="tablist" aria-label="Type d'événement">
           <span data-flip-bg className="df-seg__bg" />
           {GROUPS.map(({ id, label, types }) => {
@@ -102,15 +102,15 @@ export function Timeline({ logs, showShop = false }: { logs: IntegrationLog[]; s
         <li
           key={`${log.createdAt}-${i}`}
           data-reveal
-          className="grid grid-cols-1 sm:grid-cols-[3.5em_13em_1fr_auto] items-center gap-x-[1.25em] gap-y-[0.5em] px-[1.5em] py-[1.125em] border-b border-[#eaeaea] last:border-b-0 transition-colors hover:bg-[#fafafa]"
+          className="grid grid-cols-1 sm:grid-cols-[3.5em_13em_1fr_auto] items-center gap-x-[1.25em] gap-y-[0.5em] px-[1.5em] py-[1.125em] border-b border-[var(--df-line)] last:border-b-0 transition-colors hover:bg-[var(--df-raised)]"
         >
-          <span className="hidden sm:block df-mono text-[0.75em] text-[#b8b8b8]">{String(i + 1).padStart(3, "0")}</span>
+          <span className="hidden sm:block df-mono text-[0.75em] text-[var(--df-muted)]">{String(i + 1).padStart(3, "0")}</span>
           <div>
             <LogBadge type={log.type} />
           </div>
           <p className="min-w-0 text-[0.9375em] leading-[1.45] break-words">{log.message}</p>
           <div className="flex items-center gap-[0.75em] shrink-0">
-            <time className="df-mono text-[0.75em] text-[#817f7f] whitespace-nowrap" title={dateTime(log.createdAt)}>
+            <time className="df-mono text-[0.75em] text-[var(--df-muted)] whitespace-nowrap" title={dateTime(log.createdAt)}>
               {timeAgo(log.createdAt)}
             </time>
             {showShop && log.shopId && (
