@@ -1,0 +1,59 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          discovery:
+            locator:
+              enabled: true
+              lower-case-service-id: true
+          routes:
+            - id: m1-produits
+              uri: lb://produits-service
+              predicates:
+                - Path=/api/products/**
+            - id: m2-integration
+              uri: lb://integration-service
+              predicates:
+                - Path=/api/integrations/**,/api/webhooks/**
+            - id: m3-commandes
+              uri: lb://commandes-service
+              predicates:
+                - Path=/api/orders/**
+            - id: m4-logistique
+              uri: lb://logistique-service
+              predicates:
+                - Path=/api/logistics/**
+            - id: m5-transactions
+              uri: lb://transactions-service
+              predicates:
+                - Path=/api/wallets/**,/api/settlements/**,/api/payouts/**
+            - id: m6-echanges
+              uri: lb://echanges-service
+              predicates:
+                - Path=/api/exchanges/**
+            - id: m7-support
+              uri: lb://support-service
+              predicates:
+                - Path=/api/support/**,/api/events/**
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,gateway
+  endpoint:
+    gateway:
+      access: unrestricted
