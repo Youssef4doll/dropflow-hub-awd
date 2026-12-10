@@ -41,6 +41,11 @@
 			<artifactId>mysql-connector-j</artifactId>
 			<scope>runtime</scope>
 		</dependency>
+		<!-- XAMPP ships MariaDB 10.4, older than what Hibernate 7's built-in MariaDBDialect supports -->
+		<dependency>
+			<groupId>org.hibernate.orm</groupId>
+			<artifactId>hibernate-community-dialects</artifactId>
+		</dependency>
 
 		<!-- Monitoring -->
 		<dependency>
