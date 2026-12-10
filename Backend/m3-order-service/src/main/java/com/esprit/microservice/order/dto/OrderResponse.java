@@ -18,5 +18,6 @@ public record OrderResponse(
         Instant createdAt,
         CustomerResponse customer,
         List<OrderItemResponse> items,
-        List<AttemptResponse> attempts) {
+        List<AttemptResponse> attempts,
+        List<LineResponse> lines) {          // meme contenu que items, au format lu par M6
 }

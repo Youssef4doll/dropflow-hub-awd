@@ -50,7 +50,8 @@ public class OrderMapper {
                 order.getStatus(), order.getTotalAmount(), order.getAssignedAgentId(), order.getNotes(),
                 order.getCreatedAt(), customer,
                 order.getItems().stream().map(OrderMapper::toResponse).toList(),
-                order.getAttempts().stream().map(OrderMapper::toResponse).toList());
+                order.getAttempts().stream().map(OrderMapper::toResponse).toList(),
+                order.getItems().stream().map(i -> new LineResponse(i.getProductId(), i.getQuantity())).toList());
     }
 
     public static OrderItemResponse toResponse(OrderItem i) {
