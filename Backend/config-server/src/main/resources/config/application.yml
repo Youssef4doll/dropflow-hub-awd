@@ -1,0 +1,42 @@
+# Configuration commune à tous les clients du Config Server.
+# ${VAR:défaut} : défauts pour lancer depuis l'IDE (localhost) ; dans Docker, les variables d'environnement prennent le relais.
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,circuitbreakers,retries
+  endpoint:
+    health:
+      show-details: always
+  health:
+    circuitbreakers:
+      enabled: true
+
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          # issuer = URL vue par le navigateur ; jwk-set-uri = URL interne Docker (évite le piège « issuer mismatch »)
+          issuer-uri: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/dropflow}
+          jwk-set-uri: ${KEYCLOAK_JWKS:http://localhost:8180/realms/dropflow/protocol/openid-connect/certs}
+  # RabbitMQ commun (README : 5672 / console 15672). Conventions d'événements : Documentation/contracts.
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USER:dropflow}
+    password: ${RABBITMQ_PASSWORD:dropflow}
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connect-timeout: 1000
+            read-timeout: 2000
