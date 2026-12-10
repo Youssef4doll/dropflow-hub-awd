@@ -7,8 +7,8 @@ import org.springframework.web.bind.annotation.RequestBody;
 
 // Client OpenFeign vers M1 (Produits & Stock).
 // - Si m1.url est renseignee : appel direct a cette URL (mock WireMock ou M1 reel)
-// - Si m1.url est vide : Feign cherche le service "M1" dans Eureka (integration)
-@FeignClient(name = "M1", url = "${m1.url:}")
+// - Si m1.url est vide : Feign cherche "produits-service" dans Eureka (nom de M1 dans la Gateway)
+@FeignClient(name = "produits-service", url = "${m1.url:}")
 public interface ProductClient {
 
     // Decremente le stock du produit (contrat de la spec : PUT /api/products/{id}/deduct)
