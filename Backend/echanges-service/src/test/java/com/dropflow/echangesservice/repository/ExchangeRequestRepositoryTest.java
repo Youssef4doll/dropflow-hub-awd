@@ -40,6 +40,23 @@ class ExchangeRequestRepositoryTest {
         return exchangeRepository.save(r);
     }
 
+    /**
+     * Enums must be plain VARCHAR columns, not native ENUM(...): with ddl-auto=update a new
+     * enum constant would otherwise never reach the column and its inserts would fail.
+     */
+    @Test
+    void enumColumnsAreVarchar() {
+        @SuppressWarnings("unchecked")
+        java.util.List<Object[]> rows = em.getEntityManager().createNativeQuery("""
+                        SELECT LOWER(TABLE_NAME), LOWER(COLUMN_NAME), DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS
+                        WHERE LOWER(TABLE_NAME) IN ('exchange_requests', 'return_inspections')
+                          AND LOWER(COLUMN_NAME) IN ('status', 'reason', 'order_verification', 'item_condition')""")
+                .getResultList();
+
+        assertThat(rows).hasSize(4)
+                .allSatisfy(row -> assertThat(row[2]).as("%s.%s", row[0], row[1]).isEqualTo("CHARACTER VARYING"));
+    }
+
     @Test
     void savesRequestWithTimestampsAndVersion() {
         ExchangeRequest saved = newRequest("ord_1", "mrc_1", ExchangeStatus.PENDING_VERIFICATION);
